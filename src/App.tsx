@@ -103,6 +103,11 @@ function MainApp() {
   const [profileCatBreed, setProfileCatBreed] = useState('');
   const [profileDisplayName, setProfileDisplayName] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<{
+    title: string;
+    message: string;
+    showNewTabLink: boolean;
+  } | null>(null);
 
   function showToast(msg: string) {
     setToastMsg(msg);
@@ -308,11 +313,54 @@ function MainApp() {
   }, [authReady, user]);
 
   async function handleSignIn() {
+    setAuthNotice(null);
+    const inIframe = typeof window !== 'undefined' && window.self !== window.top;
     try {
       await signInWithPopup(auth, googleProvider);
       showToast('로그인되었습니다. 이제 일지와 커뮤니티를 이용할 수 있어요.');
-    } catch {
-      showToast('로그인 창이 닫혔거나 인증에 실패했습니다.');
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      console.error('Firebase Auth signInWithPopup error:', code, err);
+
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setAuthNotice({
+          title: '로그인 허용 도메인 확인 필요',
+          message: `현재 주소(${host})가 Firebase 인증 허용 도메인에 등록되어 있지 않습니다. 개발 미리보기 주소에서 이용하거나 Firebase Console > Authentication > Settings > Authorized domains에 도메인을 추가해 주세요.`,
+          showNewTabLink: false,
+        });
+      } else if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        setAuthNotice({
+          title: '로그인 팝업이 차단되었습니다',
+          message: inIframe
+            ? '현재 미리보기 창(iframe) 내부에서 Google 로그인 팝업이 브라우저에 의해 차단되었습니다. 새 창에서 열면 팝업 로그인과 마이크 녹음을 모두 바로 사용하실 수 있습니다.'
+            : '브라우저에서 팝업 창이 차단되었습니다. 주소창의 팝업 차단을 허용한 뒤 다시 시도해 주세요.',
+          showNewTabLink: inIframe,
+        });
+      } else if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        setAuthNotice({
+          title: '로그인 팝업이 열리지 않았거나 닫혔습니다',
+          message: inIframe
+            ? '미리보기 환경에서는 보안 정책상 로그인 팝업이 바로 닫히거나 표시되지 않을 수 있습니다. 아래 버튼을 눌러 새 창에서 열어 로그인해 주세요.'
+            : '로그인 창이 완료 전에 닫혔습니다. 다시 시도해 주세요.',
+          showNewTabLink: inIframe,
+        });
+      } else {
+        setAuthNotice({
+          title: '로그인에 실패했습니다',
+          message: `Google 로그인 처리 중 오류가 발생했습니다${code ? ` (${code})` : ''}. 새 창에서 다시 열거나 잠시 후 시도해 주세요.`,
+          showNewTabLink: inIframe,
+        });
+      }
     }
   }
 
@@ -875,6 +923,55 @@ function MainApp() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Auth Blocked / Guidance Dialog */}
+      {authNotice && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="auth-notice-title"
+          className="fixed inset-0 z-50 bg-[#2C1F1A]/40 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-[#EADFD4] rounded-3xl max-w-md w-full p-6 sm:p-7 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <h2 id="auth-notice-title" className="text-lg font-semibold text-[#3D2E28]">
+                {authNotice.title}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setAuthNotice(null)}
+                aria-label="닫기"
+                className="min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center text-[#6E5C54] hover:bg-[#FDF9F5]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-[#6E5C54] leading-relaxed">{authNotice.message}</p>
+
+            <div className="pt-2 flex flex-wrap items-center justify-end gap-2.5">
+              {authNotice.showNewTabLink && typeof window !== 'undefined' && (
+                <a
+                  href={window.location.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setAuthNotice(null)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-sm font-medium inline-flex items-center justify-center whitespace-nowrap"
+                >
+                  새 창에서 열어 로그인하기
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleSignIn()}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm font-medium text-[#3D2E28] hover:bg-[#F7EFE7] whitespace-nowrap"
+              >
+                다시 시도
+              </button>
+            </div>
           </div>
         </div>
       )}

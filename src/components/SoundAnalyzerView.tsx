@@ -302,6 +302,7 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
           method: 'POST',
           cache: 'no-store',
           credentials: 'same-origin',
+          redirect: 'manual',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
@@ -319,6 +320,16 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
         });
       } finally {
         window.clearTimeout(fetchTimeout);
+      }
+
+      if (response.type === 'opaqueredirect' || response.status === 0) {
+        throw new Error('미리보기 세션 인증이 만료되었습니다. 화면을 새로고침(F5)하거나 새 창에서 열어 다시 시도해 주세요.');
+      }
+
+      if (response.status === 404 || response.status === 405) {
+        throw new Error(
+          `음성 분석 서버(/api/analyze-cat-sound)가 실행 중이 아닙니다 (HTTP ${response.status}). Cloudflare Pages 같은 정적 호스팅에서는 백엔드 API가 동작하지 않으므로 Node.js 서버(server.ts)가 함께 실행되는 환경(AI Studio 또는 Cloud Run)에서 이용해 주세요.`
+        );
       }
 
       const rawBody = await response.text();
