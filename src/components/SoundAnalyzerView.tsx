@@ -115,24 +115,35 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
     }
   }
 
+  const [micPermissionBlocked, setMicPermissionBlocked] = useState(false);
+
   async function startRecording() {
     setErrorMsg(null);
+    setMicPermissionBlocked(false);
     setSavedSuccess(false);
     setSharedSuccess(false);
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setErrorMsg('이 브라우저에서는 마이크 녹음을 지원하지 않습니다. 오디오 파일 업로드를 이용해 주세요.');
+      setErrorMsg('현재 환경에서는 마이크 녹음을 지원하지 않습니다. 오디오 파일 업로드나 샘플 테스트를 이용해 주세요.');
       return;
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+        },
+      });
       streamRef.current = stream;
 
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const audioCtx = new AudioCtx();
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume();
+      }
       audioCtxRef.current = audioCtx;
       const source = audioCtx.createMediaStreamSource(stream);
       const analyser = audioCtx.createAnalyser();
@@ -152,10 +163,21 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       };
       updateMeters();
 
-      const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/webm')
-          ? 'audio/webm'
+      if (typeof MediaRecorder === 'undefined') {
+        stopMediaCleanup();
+        setErrorMsg('이 브라우저는 실시간 녹음 인코더를 지원하지 않습니다. 오디오 파일을 업로드해 주세요.');
+        return;
+      }
+
+      const candidateMimes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+      ];
+      const preferredMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? candidateMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
           : '';
 
       const recorder = preferredMime
@@ -170,7 +192,7 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       };
 
       recorder.onstop = () => {
-        const mime = recorder.mimeType || 'audio/webm';
+        const mime = recorder.mimeType || preferredMime || 'audio/webm';
         const rawBlob = new Blob(audioChunksRef.current, { type: mime });
         stopMediaCleanup();
         setIsRecording(false);
@@ -192,10 +214,18 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
           return prev + 1;
         });
       }, 1000);
-    } catch {
+    } catch (err) {
       stopMediaCleanup();
       setIsRecording(false);
-      setErrorMsg('마이크 접근 권한이 필요합니다. 브라우저 설정에서 마이크를 허용하거나 샘플 소리를 테스트해 보세요.');
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        setErrorMsg('연결된 마이크 장치를 찾을 수 없습니다. 마이크 연결을 확인하거나 샘플 테스트·오디오 파일 업로드를 이용해 주세요.');
+      } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+        setErrorMsg('다른 프로그램이 마이크를 사용 중이어서 접근할 수 없습니다. 다른 앱을 닫고 다시 시도해 주세요.');
+      } else {
+        setMicPermissionBlocked(true);
+        setErrorMsg('마이크 접근 권한이 차단되었거나 미리보기 창에서 제한되었습니다. 브라우저 주소창의 마이크 권한을 허용하거나, 새 창에서 열기 / 오디오 업로드 / 샘플 테스트를 이용해 주세요.');
+      }
     }
   }
 
@@ -274,9 +304,24 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
         }),
       });
 
-      const payload = await response.json();
+      const rawBody = await response.text();
+      let payload: Record<string, unknown> = {};
+      if (rawBody.trim()) {
+        try {
+          payload = JSON.parse(rawBody) as Record<string, unknown>;
+        } catch {
+          throw new Error(`서버 응답 형식이 올바르지 않습니다 (HTTP ${response.status}).`);
+        }
+      } else {
+        throw new Error(`서버로부터 응답을 받지 못했습니다 (HTTP ${response.status}). 잠시 후 다시 시도해 주세요.`);
+      }
+
       if (!response.ok) {
-        throw new Error(payload.error || '고양이 소리 분석에 실패했습니다.');
+        throw new Error(
+          typeof payload.error === 'string' && payload.error
+            ? payload.error
+            : `고양이 소리 분석에 실패했습니다 (HTTP ${response.status}).`
+        );
       }
 
       if (result?.audioUrl) {
@@ -284,8 +329,12 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       }
 
       const audioUrl = URL.createObjectURL(uploadBlob);
+      const parsedResult = payload as unknown as Omit<
+        AnalysisResult,
+        'acoustics' | 'audioUrl' | 'contextTag' | 'catName'
+      >;
       setResult({
-        ...payload,
+        ...parsedResult,
         acoustics: features,
         audioUrl,
         contextTag,
@@ -481,10 +530,24 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
           {errorMsg && (
             <div
               role="alert"
-              className="mb-5 p-3.5 rounded-2xl bg-[#F9E2E2] border border-[#EAC0C0] text-[#632222] text-sm flex items-start gap-2.5"
+              className="mb-5 p-4 rounded-2xl bg-[#F9E2E2] border border-[#EAC0C0] text-[#632222] text-sm space-y-2"
             >
-              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-              <span>{errorMsg}</span>
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+              {micPermissionBlocked && typeof window !== 'undefined' && window.self !== window.top && (
+                <div className="pl-6">
+                  <a
+                    href={window.location.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center text-xs font-semibold underline hover:opacity-80"
+                  >
+                    새 창에서 열어 마이크 권한 허용하기
+                  </a>
+                </div>
+              )}
             </div>
           )}
 

@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -149,8 +149,48 @@ async function startServer() {
 
       const ai = getGeminiClient();
 
+      // Stage 1: Inspect audio clip using dedicated audio model (gemini-3.5-transcribe)
+      let audioObservation = '';
+      try {
+        const transcribePromise = ai.models.generateContent({
+          model: 'gemini-3.5-transcribe',
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: rawMimeType,
+                  data: audioBase64,
+                },
+              },
+              {
+                text: 'Transcribe any speech or describe the non-speech sounds/animal vocalizations heard in this audio clip briefly in Korean.',
+              },
+            ],
+          },
+        });
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('AUDIO_INSPECT_TIMEOUT')), 10000)
+        );
+        const transcribeRes = await Promise.race([transcribePromise, timeoutPromise]);
+        audioObservation = (transcribeRes.text ?? '').trim().slice(0, 400);
+      } catch (audioErr) {
+        const errStatus = (audioErr as { status?: number })?.status;
+        const errMsg = audioErr instanceof Error ? audioErr.message : String(audioErr);
+        if (
+          errStatus === 403 ||
+          errStatus === 429 ||
+          errMsg.includes('PERMISSION_DENIED') ||
+          errMsg.includes('API_KEY_INVALID') ||
+          errMsg.includes('RESOURCE_EXHAUSTED')
+        ) {
+          throw audioErr;
+        }
+        console.warn('Audio transcribe step fallback:', errMsg);
+      }
+
+      // Stage 2: Compare acoustic DSP features + audio observation against Cat Vocalization Database
       const promptText = `당신은 반려묘 음향학 및 행동학 전문가입니다.
-첨부된 오디오 녹음 파일과 Web Audio DSP로 추출한 음향 수치, 그리고 아래 [고양이 울음소리 데이터베이스]를 비교 분석하여 고양이의 감정을 해석해 주세요.
+Web Audio DSP로 추출한 실측 음향 수치, 오디오 감지 내용, 그리고 아래 [고양이 울음소리 데이터베이스]를 비교 분석하여 고양이의 감정을 해석해 주세요.
 
 [고양이 정보]
 - 이름: ${catName}
@@ -161,89 +201,117 @@ async function startServer() {
 - 음높이 변동성 (Pitch Variance): ${Math.round(pitchVariance)} Hz
 - 발성 길이 (Duration): ${durationSec.toFixed(2)} 초
 - 평균 음량 에너지 (RMS): ${rmsEnergy.toFixed(3)}
+- 오디오 모델 청취 결과: ${audioObservation || '비언어적 고양이 발성/음향 파형 (DSP 추출값 기반 대조)'}
 
 [고양이 울음소리 데이터베이스 (8종 기준 패턴)]
 ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
 
 지침:
-1. 실제 첨부된 오디오를 듣고, 고양이 울음소리(또는 고양이와 유사한 합성 발성 테스트)인지 여부를 판단하세요. 만약 완전히 무음이거나 사람 말소리/배경 소음뿐이라면 isCatSound를 false로 설정하고 솔직하게 설명하세요.
-2. 데이터베이스 8종 중 음향 주파수(Hz), 지속 시간, 억양 리듬이 가장 잘 일치하는 패턴 ID(matchedPatternId)를 정확히 1개 고르고, 유사도 순으로 상위 3개 패턴 비교 점수(secondaryPatterns)를 제시하세요.
+1. 실측 주파수(${Math.round(dominantHz)} Hz), 지속 시간(${durationSec.toFixed(2)}초), 에너지(${rmsEnergy.toFixed(3)}) 및 청취 결과를 바탕으로 데이터베이스 8종 중 가장 일치하는 패턴 ID(matchedPatternId)를 1개 고르고, 유사도 순 상위 3개(secondaryPatterns)를 제시하세요.
+2. 오디오 청취 결과에서 명확히 사람의 말소리나 무음(RMS < 0.005)으로 판명되면 isCatSound를 false로 설정하고 솔직하게 안내하세요. 그 외 고양이 발성 또는 합성 테스트음이면 isCatSound를 true로 설정하세요.
 3. 고양이의 입장에서 집사에게 전하는 따뜻한 1인칭 속마음 번역(translation)을 작성하세요.
-4. 집사가 바로 실천할 수 있는 구체적이고 다정한 행동 가이드 3가지(actionGuide)와 피해야 할 행동 1가지(avoidTip)를 작성하세요.
+4. 집사가 바로 실천할 수 있는 구체적인 행동 가이드 3가지(actionGuide)와 피해야 할 행동 1가지(avoidTip)를 작성하세요.
 5. 모든 텍스트는 자연스럽고 다정한 한국어로 작성하세요.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: rawMimeType,
-                data: audioBase64,
-              },
-            },
-            { text: promptText },
-          ],
-        },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              isCatSound: { type: Type.BOOLEAN },
-              detectedSoundDescription: { type: Type.STRING },
-              emotionKey: {
-                type: Type.STRING,
-                enum: ['affection', 'hunger', 'play', 'anxiety', 'distress', 'curiosity', 'demand'],
-              },
-              emotionLabel: { type: Type.STRING },
-              matchedPatternId: { type: Type.STRING },
-              matchedPatternName: { type: Type.STRING },
-              similarityScore: { type: Type.INTEGER },
-              secondaryPatterns: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    patternId: { type: Type.STRING },
-                    patternName: { type: Type.STRING },
-                    similarity: { type: Type.INTEGER },
-                  },
-                  required: ['patternId', 'patternName', 'similarity'],
+      const runAnalyze = () =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: promptText,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                isCatSound: { type: Type.BOOLEAN },
+                detectedSoundDescription: { type: Type.STRING },
+                emotionKey: {
+                  type: Type.STRING,
+                  enum: ['affection', 'hunger', 'play', 'anxiety', 'distress', 'curiosity', 'demand'],
                 },
+                emotionLabel: { type: Type.STRING },
+                matchedPatternId: { type: Type.STRING },
+                matchedPatternName: { type: Type.STRING },
+                similarityScore: { type: Type.INTEGER },
+                secondaryPatterns: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      patternId: { type: Type.STRING },
+                      patternName: { type: Type.STRING },
+                      similarity: { type: Type.INTEGER },
+                    },
+                    required: ['patternId', 'patternName', 'similarity'],
+                  },
+                },
+                translation: { type: Type.STRING },
+                acousticComparison: { type: Type.STRING },
+                actionGuide: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+                avoidTip: { type: Type.STRING },
               },
-              translation: { type: Type.STRING },
-              acousticComparison: { type: Type.STRING },
-              actionGuide: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              avoidTip: { type: Type.STRING },
+              required: [
+                'isCatSound',
+                'detectedSoundDescription',
+                'emotionKey',
+                'emotionLabel',
+                'matchedPatternId',
+                'matchedPatternName',
+                'similarityScore',
+                'secondaryPatterns',
+                'translation',
+                'acousticComparison',
+                'actionGuide',
+                'avoidTip',
+              ],
             },
-            required: [
-              'isCatSound',
-              'detectedSoundDescription',
-              'emotionKey',
-              'emotionLabel',
-              'matchedPatternId',
-              'matchedPatternName',
-              'similarityScore',
-              'secondaryPatterns',
-              'translation',
-              'acousticComparison',
-              'actionGuide',
-              'avoidTip',
-            ],
           },
-        },
-      });
+        });
 
-      const rawText = (response.text ?? '{}').trim();
-      const parsed = JSON.parse(rawText);
+      const callWithRetry = async () => {
+        let lastErr: unknown;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            return await runAnalyze();
+          } catch (err) {
+            lastErr = err;
+            const st = (err as { status?: number })?.status;
+            if (st === 503 && attempt === 0) {
+              await new Promise((r) => setTimeout(r, 800));
+              continue;
+            }
+            throw err;
+          }
+        }
+        throw lastErr;
+      };
+
+      const response = await Promise.race([
+        callWithRetry(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('ANALYZE_TIMEOUT')), 15000)
+        ),
+      ]);
+
+      const rawText = (response.text ?? '').trim();
+      const cleanedJson = rawText
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+
+      let parsed: Record<string, unknown> = {};
+      if (cleanedJson) {
+        parsed = JSON.parse(cleanedJson) as Record<string, unknown>;
+      }
 
       // Normalize matchedPatternId to valid DB ID
-      const safePatternId = VALID_PATTERN_IDS.has(parsed.matchedPatternId)
-        ? parsed.matchedPatternId
+      const matchedIdRaw = typeof parsed.matchedPatternId === 'string' ? parsed.matchedPatternId : '';
+      const safePatternId = VALID_PATTERN_IDS.has(matchedIdRaw)
+        ? matchedIdRaw
         : 'food_solicitation';
       const dbEntry = VOCAL_DB_SUMMARY.find((item) => item.id === safePatternId) || VOCAL_DB_SUMMARY[1];
 
@@ -265,27 +333,47 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      console.error('Error in /api/analyze-cat-sound:', message);
+      const status = (error as { status?: number })?.status;
+      console.error('Error in /api/analyze-cat-sound:', status, message);
 
       if (message === 'MISSING_GEMINI_API_KEY') {
         return res.status(503).json({
           error: 'Gemini API 키가 설정되지 않았습니다. Settings > Secrets 패널에서 GEMINI_API_KEY를 확인해 주세요.',
         });
       }
-      if (message.includes('PERMISSION_DENIED') || message.includes('API_KEY_INVALID')) {
+      if (status === 403 || message.includes('PERMISSION_DENIED') || message.includes('API_KEY_INVALID')) {
         return res.status(403).json({
           error: 'Gemini API 키 권한이 유효하지 않습니다. Settings > Secrets 패널에서 API 키를 확인해 주세요.',
         });
       }
-      if (message.includes('RESOURCE_EXHAUSTED') || message.includes('429')) {
+      if (status === 429 || message.includes('RESOURCE_EXHAUSTED') || message.includes('429')) {
         return res.status(429).json({
           error: '요청 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.',
         });
       }
+      if (status === 503 || message === 'ANALYZE_TIMEOUT') {
+        return res.status(503).json({
+          error: '음성 분석 서버 응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.',
+        });
+      }
+      if (status === 404 || message.includes('NOT_FOUND')) {
+        return res.status(502).json({
+          error: '요청한 AI 모델을 찾을 수 없습니다. 서버 모델 설정을 확인해 주세요.',
+        });
+      }
       return res.status(500).json({
-        error: '음성 분석 중 문제가 발생했습니다. 녹음 상태나 네트워크를 확인한 뒤 다시 시도해 주세요.',
+        error: `음성 분석 중 문제가 발생했습니다 (${status ? `코드 ${status}` : '서버 오류'}). 잠시 후 다시 시도해 주세요.`,
       });
     }
+  });
+
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const errObj = err as { status?: number; type?: string; message?: string };
+    const statusCode = errObj?.status && errObj.status >= 400 ? errObj.status : 400;
+    if (errObj?.type === 'entity.too.large') {
+      return res.status(413).json({ error: '오디오 파일 크기가 너무 큽니다. 15초 이내로 녹음해 주세요.' });
+    }
+    return res.status(statusCode).json({ error: '요청을 처리하는 중 오류가 발생했습니다.' });
   });
 
   if (!IS_PROD) {
