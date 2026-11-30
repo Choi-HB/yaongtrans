@@ -181,7 +181,7 @@ async function startServer() {
           },
         });
         const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('AUDIO_INSPECT_TIMEOUT')), 4000)
+          setTimeout(() => reject(new Error('AUDIO_INSPECT_TIMEOUT')), 3500)
         );
         const transcribeRes = await Promise.race([transcribePromise, timeoutPromise]);
         audioObservation = (transcribeRes.text ?? '').trim().slice(0, 400);
@@ -278,31 +278,36 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
       };
 
       const callWithRetryAndFallback = async () => {
-        const modelsToTry: Array<{ model: string; thinkingLevel?: ThinkingLevel }> = [
-          { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-          { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-          { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
+        const modelsToTry: Array<{ model: string; thinkingLevel: ThinkingLevel; timeoutMs: number }> = [
+          { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, timeoutMs: 7500 },
+          { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 8500 },
+          { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 8500 },
         ];
 
         let lastErr: unknown;
         for (let i = 0; i < modelsToTry.length; i++) {
           const candidate = modelsToTry[i];
           try {
-            return await ai.models.generateContent({
-              model: candidate.model,
-              contents: promptText,
-              config: {
-                ...schemaConfig,
-                ...(candidate.thinkingLevel
-                  ? { thinkingConfig: { thinkingLevel: candidate.thinkingLevel } }
-                  : {}),
-              },
-            });
+            return await Promise.race([
+              ai.models.generateContent({
+                model: candidate.model,
+                contents: promptText,
+                config: {
+                  ...schemaConfig,
+                  thinkingConfig: { thinkingLevel: candidate.thinkingLevel },
+                },
+              }),
+              new Promise<never>((_, reject) =>
+                setTimeout(() => reject(new Error('ANALYZE_TIMEOUT')), candidate.timeoutMs)
+              ),
+            ]);
           } catch (err) {
             lastErr = err;
             const st = (err as { status?: number })?.status;
-            if ((st === 503 || st === 500) && i < modelsToTry.length - 1) {
-              await new Promise((r) => setTimeout(r, 450 * (i + 1)));
+            const msg = err instanceof Error ? err.message : String(err);
+            const isTransient = st === 503 || st === 500 || msg === 'ANALYZE_TIMEOUT';
+            if (isTransient && i < modelsToTry.length - 1) {
+              await new Promise((r) => setTimeout(r, 250 * (i + 1)));
               continue;
             }
             throw err;
@@ -311,12 +316,7 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
         throw lastErr;
       };
 
-      const response = await Promise.race([
-        callWithRetryAndFallback(),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('ANALYZE_TIMEOUT')), 15000)
-        ),
-      ]);
+      const response = await callWithRetryAndFallback();
 
       const rawText = (response.text ?? '').trim();
       const cleanedJson = rawText

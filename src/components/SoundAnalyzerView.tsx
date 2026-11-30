@@ -20,9 +20,8 @@ import {
 } from '../data/catVocalDatabase';
 import {
   blobToBase64,
-  encodeWavFromAudioBuffer,
-  extractAcousticFeatures,
   playPatternPreview,
+  prepareAudioForAnalysis,
   synthesizeCatSampleWav,
 } from '../utils/audioAnalyzer';
 
@@ -274,7 +273,7 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
     setErrorMsg(null);
 
     try {
-      // Normalize recorded audio to clean 16kHz WAV when decodable for peak accuracy
+      // Normalize recorded audio to clean 16kHz WAV in a single decode pass
       let uploadBlob = rawBlob;
       let features = {
         dominantHz: 480,
@@ -286,35 +285,41 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       };
 
       try {
-        features = await extractAcousticFeatures(rawBlob);
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        const ctx = new AudioCtx();
-        const decoded = await ctx.decodeAudioData(await rawBlob.arrayBuffer());
-        uploadBlob = encodeWavFromAudioBuffer(decoded);
-        await ctx.close();
+        const prepared = await prepareAudioForAnalysis(rawBlob);
+        features = prepared.features;
+        uploadBlob = prepared.wavBlob;
       } catch {
         // Keep original blob and fallback DSP metrics if browser codec decode is unsupported
       }
 
       const audioBase64 = await blobToBase64(uploadBlob);
-      const response = await fetch('/api/analyze-cat-sound', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          audioBase64,
-          mimeType: uploadBlob.type || 'audio/wav',
-          catName: catName.trim() || '우리 고양이',
-          contextTag,
-          acoustics: {
-            dominantHz: features.dominantHz,
-            pitchVariance: features.pitchVariance,
-            durationSec: features.durationSec,
-            rmsEnergy: features.rmsEnergy,
-          },
-        }),
-      });
+      const controller = new AbortController();
+      const fetchTimeout = window.setTimeout(() => controller.abort(), 35000);
+
+      let response: Response;
+      try {
+        response = await fetch('/api/analyze-cat-sound', {
+          method: 'POST',
+          cache: 'no-store',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            audioBase64,
+            mimeType: uploadBlob.type || 'audio/wav',
+            catName: catName.trim() || '우리 고양이',
+            contextTag,
+            acoustics: {
+              dominantHz: features.dominantHz,
+              pitchVariance: features.pitchVariance,
+              durationSec: features.durationSec,
+              rmsEnergy: features.rmsEnergy,
+            },
+          }),
+        });
+      } finally {
+        window.clearTimeout(fetchTimeout);
+      }
 
       const rawBody = await response.text();
       let payload: Record<string, unknown> = {};
@@ -354,7 +359,11 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       });
       setGuardianNote('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '오디오 분석 중 오류가 발생했습니다.');
+      if (err instanceof Error && err.name === 'AbortError') {
+        setErrorMsg('음성 분석 요청 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.');
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : '오디오 분석 중 오류가 발생했습니다.');
+      }
     } finally {
       setIsAnalyzing(false);
     }

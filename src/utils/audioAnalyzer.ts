@@ -5,80 +5,93 @@ import type { AcousticFeatures, VocalPattern } from '../types';
  * dominant fundamental pitch (Hz), pitch variance, RMS energy, duration,
  * 40-bar normalized waveform envelope, and 16-band spectrum profile.
  */
+export function extractAcousticFeaturesFromBuffer(audioBuffer: AudioBuffer): AcousticFeatures {
+  const channelData = audioBuffer.getChannelData(0);
+  const sampleRate = audioBuffer.sampleRate;
+  const durationSec = Math.max(0.2, Number(audioBuffer.duration.toFixed(2)));
+
+  // 1. RMS Energy
+  let sumSq = 0;
+  for (let i = 0; i < channelData.length; i++) {
+    sumSq += channelData[i] * channelData[i];
+  }
+  const rmsEnergy = Math.sqrt(sumSq / Math.max(1, channelData.length));
+
+  // 2. 40-bar waveform envelope
+  const barCount = 40;
+  const blockSize = Math.max(1, Math.floor(channelData.length / barCount));
+  const waveformBars: number[] = [];
+  let maxBar = 0.001;
+  for (let b = 0; b < barCount; b++) {
+    const start = b * blockSize;
+    const end = Math.min(channelData.length, start + blockSize);
+    let peak = 0;
+    for (let i = start; i < end; i++) {
+      const v = Math.abs(channelData[i]);
+      if (v > peak) peak = v;
+    }
+    waveformBars.push(peak);
+    if (peak > maxBar) maxBar = peak;
+  }
+  const normalizedBars = waveformBars.map((v) => Math.max(8, Math.round((v / maxBar) * 100)));
+
+  // 3. Autocorrelation pitch estimation across up to 8 active windows
+  const windowSize = Math.min(2048, channelData.length);
+  const pitchSamples: number[] = [];
+  const step = Math.max(windowSize, Math.floor(channelData.length / 8));
+
+  for (let offset = 0; offset + windowSize <= channelData.length; offset += step) {
+    const slice = channelData.subarray(offset, offset + windowSize);
+    const hz = estimatePitchAutocorrelation(slice, sampleRate);
+    if (hz >= 45 && hz <= 2200) {
+      pitchSamples.push(hz);
+    }
+  }
+
+  const dominantHz =
+    pitchSamples.length > 0
+      ? Math.round(pitchSamples.reduce((a, b) => a + b, 0) / pitchSamples.length)
+      : 480;
+
+  const pitchVariance =
+    pitchSamples.length > 1
+      ? Math.round(
+          Math.sqrt(
+            pitchSamples.reduce((acc, p) => acc + Math.pow(p - dominantHz, 2), 0) /
+              pitchSamples.length
+          )
+        )
+      : 38;
+
+  // 4. Coarse 16-band energy profile via Goertzel/DFT bins across 80Hz..2400Hz
+  const spectrumBands = computeSpectralBands(channelData, sampleRate, 16);
+
+  return {
+    dominantHz,
+    pitchVariance,
+    durationSec,
+    rmsEnergy: Number(rmsEnergy.toFixed(4)),
+    waveformBars: normalizedBars,
+    spectrumBands,
+  };
+}
+
 export async function extractAcousticFeatures(blob: Blob): Promise<AcousticFeatures> {
+  const { features } = await prepareAudioForAnalysis(blob);
+  return features;
+}
+
+export async function prepareAudioForAnalysis(
+  blob: Blob
+): Promise<{ features: AcousticFeatures; wavBlob: Blob }> {
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new AudioCtx();
   try {
     const arrayBuffer = await blob.arrayBuffer();
     const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-    const channelData = audioBuffer.getChannelData(0);
-    const sampleRate = audioBuffer.sampleRate;
-    const durationSec = Math.max(0.2, Number(audioBuffer.duration.toFixed(2)));
-
-    // 1. RMS Energy
-    let sumSq = 0;
-    for (let i = 0; i < channelData.length; i++) {
-      sumSq += channelData[i] * channelData[i];
-    }
-    const rmsEnergy = Math.sqrt(sumSq / Math.max(1, channelData.length));
-
-    // 2. 40-bar waveform envelope
-    const barCount = 40;
-    const blockSize = Math.max(1, Math.floor(channelData.length / barCount));
-    const waveformBars: number[] = [];
-    let maxBar = 0.001;
-    for (let b = 0; b < barCount; b++) {
-      const start = b * blockSize;
-      const end = Math.min(channelData.length, start + blockSize);
-      let peak = 0;
-      for (let i = start; i < end; i++) {
-        const v = Math.abs(channelData[i]);
-        if (v > peak) peak = v;
-      }
-      waveformBars.push(peak);
-      if (peak > maxBar) maxBar = peak;
-    }
-    const normalizedBars = waveformBars.map((v) => Math.max(8, Math.round((v / maxBar) * 100)));
-
-    // 3. Autocorrelation pitch estimation across up to 8 active windows
-    const windowSize = Math.min(2048, channelData.length);
-    const pitchSamples: number[] = [];
-    const step = Math.max(windowSize, Math.floor(channelData.length / 8));
-
-    for (let offset = 0; offset + windowSize <= channelData.length; offset += step) {
-      const slice = channelData.subarray(offset, offset + windowSize);
-      const hz = estimatePitchAutocorrelation(slice, sampleRate);
-      if (hz >= 45 && hz <= 2200) {
-        pitchSamples.push(hz);
-      }
-    }
-
-    const dominantHz =
-      pitchSamples.length > 0
-        ? Math.round(pitchSamples.reduce((a, b) => a + b, 0) / pitchSamples.length)
-        : 480;
-
-    const pitchVariance =
-      pitchSamples.length > 1
-        ? Math.round(
-            Math.sqrt(
-              pitchSamples.reduce((acc, p) => acc + Math.pow(p - dominantHz, 2), 0) /
-                pitchSamples.length
-            )
-          )
-        : 38;
-
-    // 4. Coarse 16-band energy profile via Goertzel/DFT bins across 80Hz..2400Hz
-    const spectrumBands = computeSpectralBands(channelData, sampleRate, 16);
-
-    return {
-      dominantHz,
-      pitchVariance,
-      durationSec,
-      rmsEnergy: Number(rmsEnergy.toFixed(4)),
-      waveformBars: normalizedBars,
-      spectrumBands,
-    };
+    const features = extractAcousticFeaturesFromBuffer(audioBuffer);
+    const wavBlob = encodeWavFromAudioBuffer(audioBuffer);
+    return { features, wavBlob };
   } finally {
     await ctx.close();
   }
