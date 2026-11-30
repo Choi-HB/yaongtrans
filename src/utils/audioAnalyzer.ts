@@ -150,7 +150,8 @@ export function encodeWavFromAudioBuffer(audioBuffer: AudioBuffer): Blob {
   const targetSampleRate = Math.min(16000, audioBuffer.sampleRate);
   const source = audioBuffer.getChannelData(0);
   const ratio = audioBuffer.sampleRate / targetSampleRate;
-  const targetLength = Math.max(1600, Math.floor(source.length / ratio));
+  const maxSamples = targetSampleRate * 20;
+  const targetLength = Math.min(maxSamples, Math.max(1600, Math.floor(source.length / ratio)));
   const samples = new Float32Array(targetLength);
 
   for (let i = 0; i < targetLength; i++) {

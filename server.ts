@@ -337,12 +337,12 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
       console.error('Error in /api/analyze-cat-sound:', status, message);
 
       if (message === 'MISSING_GEMINI_API_KEY') {
-        return res.status(503).json({
+        return res.status(500).json({
           error: 'Gemini API 키가 설정되지 않았습니다. Settings > Secrets 패널에서 GEMINI_API_KEY를 확인해 주세요.',
         });
       }
       if (status === 403 || message.includes('PERMISSION_DENIED') || message.includes('API_KEY_INVALID')) {
-        return res.status(403).json({
+        return res.status(500).json({
           error: 'Gemini API 키 권한이 유효하지 않습니다. Settings > Secrets 패널에서 API 키를 확인해 주세요.',
         });
       }
@@ -352,12 +352,12 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
         });
       }
       if (status === 503 || message === 'ANALYZE_TIMEOUT') {
-        return res.status(503).json({
+        return res.status(500).json({
           error: '음성 분석 서버 응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.',
         });
       }
       if (status === 404 || message.includes('NOT_FOUND')) {
-        return res.status(502).json({
+        return res.status(500).json({
           error: '요청한 AI 모델을 찾을 수 없습니다. 서버 모델 설정을 확인해 주세요.',
         });
       }
