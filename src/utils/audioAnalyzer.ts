@@ -1,0 +1,276 @@
+import type { AcousticFeatures, VocalPattern } from '../types';
+
+/**
+ * Decodes an audio Blob using Web Audio API and extracts acoustic metrics:
+ * dominant fundamental pitch (Hz), pitch variance, RMS energy, duration,
+ * 40-bar normalized waveform envelope, and 16-band spectrum profile.
+ */
+export async function extractAcousticFeatures(blob: Blob): Promise<AcousticFeatures> {
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new AudioCtx();
+  try {
+    const arrayBuffer = await blob.arrayBuffer();
+    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+    const channelData = audioBuffer.getChannelData(0);
+    const sampleRate = audioBuffer.sampleRate;
+    const durationSec = Math.max(0.2, Number(audioBuffer.duration.toFixed(2)));
+
+    // 1. RMS Energy
+    let sumSq = 0;
+    for (let i = 0; i < channelData.length; i++) {
+      sumSq += channelData[i] * channelData[i];
+    }
+    const rmsEnergy = Math.sqrt(sumSq / Math.max(1, channelData.length));
+
+    // 2. 40-bar waveform envelope
+    const barCount = 40;
+    const blockSize = Math.max(1, Math.floor(channelData.length / barCount));
+    const waveformBars: number[] = [];
+    let maxBar = 0.001;
+    for (let b = 0; b < barCount; b++) {
+      const start = b * blockSize;
+      const end = Math.min(channelData.length, start + blockSize);
+      let peak = 0;
+      for (let i = start; i < end; i++) {
+        const v = Math.abs(channelData[i]);
+        if (v > peak) peak = v;
+      }
+      waveformBars.push(peak);
+      if (peak > maxBar) maxBar = peak;
+    }
+    const normalizedBars = waveformBars.map((v) => Math.max(8, Math.round((v / maxBar) * 100)));
+
+    // 3. Autocorrelation pitch estimation across up to 8 active windows
+    const windowSize = Math.min(2048, channelData.length);
+    const pitchSamples: number[] = [];
+    const step = Math.max(windowSize, Math.floor(channelData.length / 8));
+
+    for (let offset = 0; offset + windowSize <= channelData.length; offset += step) {
+      const slice = channelData.subarray(offset, offset + windowSize);
+      const hz = estimatePitchAutocorrelation(slice, sampleRate);
+      if (hz >= 45 && hz <= 2200) {
+        pitchSamples.push(hz);
+      }
+    }
+
+    const dominantHz =
+      pitchSamples.length > 0
+        ? Math.round(pitchSamples.reduce((a, b) => a + b, 0) / pitchSamples.length)
+        : 480;
+
+    const pitchVariance =
+      pitchSamples.length > 1
+        ? Math.round(
+            Math.sqrt(
+              pitchSamples.reduce((acc, p) => acc + Math.pow(p - dominantHz, 2), 0) /
+                pitchSamples.length
+            )
+          )
+        : 38;
+
+    // 4. Coarse 16-band energy profile via Goertzel/DFT bins across 80Hz..2400Hz
+    const spectrumBands = computeSpectralBands(channelData, sampleRate, 16);
+
+    return {
+      dominantHz,
+      pitchVariance,
+      durationSec,
+      rmsEnergy: Number(rmsEnergy.toFixed(4)),
+      waveformBars: normalizedBars,
+      spectrumBands,
+    };
+  } finally {
+    await ctx.close();
+  }
+}
+
+function estimatePitchAutocorrelation(buf: Float32Array, sampleRate: number): number {
+  let rms = 0;
+  for (let i = 0; i < buf.length; i++) rms += buf[i] * buf[i];
+  rms = Math.sqrt(rms / buf.length);
+  if (rms < 0.008) return -1;
+
+  const minLag = Math.floor(sampleRate / 2200);
+  const maxLag = Math.min(buf.length - 1, Math.floor(sampleRate / 45));
+  let bestLag = -1;
+  let bestCorr = 0;
+
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    let corr = 0;
+    let normA = 0;
+    let normB = 0;
+    const limit = buf.length - lag;
+    for (let i = 0; i < limit; i += 2) {
+      const a = buf[i];
+      const b = buf[i + lag];
+      corr += a * b;
+      normA += a * a;
+      normB += b * b;
+    }
+    const denom = Math.sqrt(normA * normB) || 1;
+    const normalized = corr / denom;
+    if (normalized > bestCorr && normalized > 0.35) {
+      bestCorr = normalized;
+      bestLag = lag;
+    }
+  }
+
+  return bestLag > 0 ? sampleRate / bestLag : -1;
+}
+
+function computeSpectralBands(data: Float32Array, sampleRate: number, bandCount: number): number[] {
+  const n = Math.min(2048, data.length);
+  const start = Math.max(0, Math.floor((data.length - n) / 2));
+  const magnitudes: number[] = [];
+  let maxMag = 0.0001;
+
+  for (let b = 0; b < bandCount; b++) {
+    const freq = 90 + b * 140; // 90Hz to ~2190Hz
+    const omega = (2 * Math.PI * freq) / sampleRate;
+    let cosSum = 0;
+    let sinSum = 0;
+    for (let i = 0; i < n; i++) {
+      const sample = data[start + i];
+      cosSum += sample * Math.cos(omega * i);
+      sinSum += sample * Math.sin(omega * i);
+    }
+    const mag = Math.sqrt(cosSum * cosSum + sinSum * sinSum) / n;
+    magnitudes.push(mag);
+    if (mag > maxMag) maxMag = mag;
+  }
+
+  return magnitudes.map((m) => Math.max(10, Math.round((m / maxMag) * 100)));
+}
+
+/**
+ * Encodes any AudioBuffer into a clean 16kHz mono PCM WAV Blob.
+ */
+export function encodeWavFromAudioBuffer(audioBuffer: AudioBuffer): Blob {
+  const numChannels = 1;
+  const targetSampleRate = Math.min(16000, audioBuffer.sampleRate);
+  const source = audioBuffer.getChannelData(0);
+  const ratio = audioBuffer.sampleRate / targetSampleRate;
+  const targetLength = Math.max(1600, Math.floor(source.length / ratio));
+  const samples = new Float32Array(targetLength);
+
+  for (let i = 0; i < targetLength; i++) {
+    const srcIdx = Math.min(source.length - 1, Math.floor(i * ratio));
+    samples[i] = source[srcIdx];
+  }
+
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+
+  writeString(view, 0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeString(view, 8, 'WAVE');
+  writeString(view, 12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, targetSampleRate, true);
+  view.setUint32(28, targetSampleRate * numChannels * 2, true);
+  view.setUint16(32, numChannels * 2, true);
+  view.setUint16(34, 16, true);
+  writeString(view, 36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+function writeString(view: DataView, offset: number, str: string) {
+  for (let i = 0; i < str.length; i++) {
+    view.setUint8(offset + i, str.charCodeAt(i));
+  }
+}
+
+/**
+ * Converts a Blob into a Base64 string (without data URL prefix).
+ */
+export function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('오디오 데이터를 읽지 못했습니다.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Synthesizes a realistic acoustic feline vocalization WAV Blob using Web Audio
+ * OfflineAudioContext (formant filter + pitch contour) so guardians can test the
+ * full DSP + Gemini database analysis pipeline even when their cat is asleep.
+ */
+export async function synthesizeCatSampleWav(pattern: VocalPattern): Promise<Blob> {
+  const sampleRate = 16000;
+  const duration = pattern.synthProfile.durationSec;
+  const offline = new OfflineAudioContext(1, Math.ceil(sampleRate * duration), sampleRate);
+
+  const { startHz, peakHz, endHz, modulationHz, pulses } = pattern.synthProfile;
+  const pulseDur = duration / pulses;
+
+  for (let p = 0; p < pulses; p++) {
+    const t0 = p * pulseDur;
+    const tEnd = t0 + pulseDur * 0.88;
+    const tMid = t0 + (tEnd - t0) * 0.42;
+
+    const osc = offline.createOscillator();
+    osc.type = pattern.id === 'content_purr' ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(startHz, t0);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(30, peakHz), tMid);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(30, endHz), tEnd);
+
+    // Subtle vibrato / trill modulation
+    const lfo = offline.createOscillator();
+    const lfoGain = offline.createGain();
+    lfo.frequency.value = modulationHz;
+    lfoGain.gain.value = pattern.id === 'content_purr' ? 14 : 22;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    // Formant bandpass filter for natural vocal tract resonance
+    const filter = offline.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(Math.min(2400, peakHz * 1.45), t0);
+    filter.Q.value = pattern.id === 'content_purr' ? 1.4 : 2.6;
+
+    const amp = offline.createGain();
+    amp.gain.setValueAtTime(0.001, t0);
+    amp.gain.linearRampToValueAtTime(0.45, t0 + 0.08);
+    amp.gain.setValueAtTime(0.4, tMid);
+    amp.gain.exponentialRampToValueAtTime(0.001, tEnd);
+
+    osc.connect(filter);
+    filter.connect(amp);
+    amp.connect(offline.destination);
+
+    osc.start(t0);
+    lfo.start(t0);
+    osc.stop(tEnd + 0.02);
+    lfo.stop(tEnd + 0.02);
+  }
+
+  const rendered = await offline.startRendering();
+  return encodeWavFromAudioBuffer(rendered);
+}
+
+/**
+ * Plays a short acoustic preview of any database vocal pattern using Web Audio.
+ */
+export async function playPatternPreview(pattern: VocalPattern): Promise<void> {
+  const wavBlob = await synthesizeCatSampleWav(pattern);
+  const url = URL.createObjectURL(wavBlob);
+  const audio = new Audio(url);
+  audio.onended = () => URL.revokeObjectURL(url);
+  await audio.play();
+}

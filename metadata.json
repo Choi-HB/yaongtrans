@@ -1,0 +1,6 @@
+{
+  "name": "야옹번역실",
+  "description": "고양이 울음소리를 녹음해 데이터베이스와 비교 분석하고, 감정별 집사 행동 가이드, 울음소리 일지, 빈도 알림 시각화, 집사 커뮤니티를 제공하는 따뜻한 파스텔톤 고양이 소리 통역 앱",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

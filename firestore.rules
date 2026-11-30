@@ -1,0 +1,280 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check endpoint (non-sensitive singleton)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidEmotionKey(key) {
+      return key in ['affection', 'hunger', 'play', 'anxiety', 'distress', 'curiosity', 'demand'];
+    }
+
+    function isValidActionGuideList(list) {
+      return list is list
+        && list.size() >= 1
+        && list.size() <= 5
+        && list[0] is string && list[0].size() <= 160
+        && (list.size() < 2 || (list[1] is string && list[1].size() <= 160))
+        && (list.size() < 3 || (list[2] is string && list[2].size() <= 160))
+        && (list.size() < 4 || (list[3] is string && list[3].size() <= 160))
+        && (list.size() < 5 || (list[4] is string && list[4].size() <= 160));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'catName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'catName', 'catBreed', 'catAgeMonths', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid) && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.catName is string && data.catName.size() >= 1 && data.catName.size() <= 40
+        && (!('catBreed' in data) || (data.catBreed is string && data.catBreed.size() <= 60))
+        && (!('catAgeMonths' in data) || (data.catAgeMonths is int && data.catAgeMonths >= 0 && data.catAgeMonths <= 360))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAlertSettings(data) {
+      return data.keys().hasAll([
+          'userId', 'dailyThreshold', 'anxietyBurstThreshold',
+          'nightAlertEnabled', 'nightStartHour', 'nightEndHour',
+          'browserNotifyEnabled', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'dailyThreshold', 'anxietyBurstThreshold',
+          'nightAlertEnabled', 'nightStartHour', 'nightEndHour',
+          'browserNotifyEnabled', 'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.dailyThreshold is int && data.dailyThreshold >= 1 && data.dailyThreshold <= 100
+        && data.anxietyBurstThreshold is int && data.anxietyBurstThreshold >= 1 && data.anxietyBurstThreshold <= 50
+        && data.nightAlertEnabled is bool
+        && data.nightStartHour is int && data.nightStartHour >= 0 && data.nightStartHour <= 23
+        && data.nightEndHour is int && data.nightEndHour >= 0 && data.nightEndHour <= 23
+        && data.browserNotifyEnabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSoundLog(data) {
+      return data.keys().hasAll([
+          'userId', 'catName', 'emotionKey', 'emotionLabel',
+          'matchedPatternId', 'matchedPatternName', 'confidence',
+          'dominantHz', 'durationSec', 'translation', 'actionGuide',
+          'avoidTip', 'contextTag', 'guardianNote', 'guideCompleted',
+          'isShared', 'recordedHour', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'catName', 'emotionKey', 'emotionLabel',
+          'matchedPatternId', 'matchedPatternName', 'confidence',
+          'dominantHz', 'durationSec', 'translation', 'actionGuide',
+          'avoidTip', 'contextTag', 'guardianNote', 'guideCompleted',
+          'isShared', 'recordedHour', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.catName is string && data.catName.size() >= 1 && data.catName.size() <= 40
+        && data.emotionKey is string && isValidEmotionKey(data.emotionKey)
+        && data.emotionLabel is string && data.emotionLabel.size() >= 1 && data.emotionLabel.size() <= 40
+        && data.matchedPatternId is string && isValidId(data.matchedPatternId) && data.matchedPatternId.size() <= 64
+        && data.matchedPatternName is string && data.matchedPatternName.size() >= 1 && data.matchedPatternName.size() <= 80
+        && data.confidence is int && data.confidence >= 0 && data.confidence <= 100
+        && data.dominantHz is int && data.dominantHz >= 20 && data.dominantHz <= 8000
+        && (data.durationSec is float || data.durationSec is int) && data.durationSec >= 0.1 && data.durationSec <= 120
+        && data.translation is string && data.translation.size() >= 1 && data.translation.size() <= 300
+        && isValidActionGuideList(data.actionGuide)
+        && data.avoidTip is string && data.avoidTip.size() <= 200
+        && data.contextTag is string && data.contextTag.size() <= 40
+        && data.guardianNote is string && data.guardianNote.size() <= 500
+        && data.guideCompleted is bool
+        && data.isShared is bool
+        && data.recordedHour is int && data.recordedHour >= 0 && data.recordedHour <= 23
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityPost(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'catName', 'emotionKey', 'emotionLabel',
+          'matchedPatternId', 'matchedPatternName', 'dominantHz', 'durationSec',
+          'translation', 'story', 'likesCount', 'commentsCount', 'visibility',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'catName', 'emotionKey', 'emotionLabel',
+          'matchedPatternId', 'matchedPatternName', 'dominantHz', 'durationSec',
+          'translation', 'story', 'likesCount', 'commentsCount', 'lastCommentId', 'visibility',
+          'createdAt', 'updatedAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.catName is string && data.catName.size() >= 1 && data.catName.size() <= 40
+        && data.emotionKey is string && isValidEmotionKey(data.emotionKey)
+        && data.emotionLabel is string && data.emotionLabel.size() >= 1 && data.emotionLabel.size() <= 40
+        && data.matchedPatternId is string && isValidId(data.matchedPatternId) && data.matchedPatternId.size() <= 64
+        && data.matchedPatternName is string && data.matchedPatternName.size() >= 1 && data.matchedPatternName.size() <= 80
+        && data.dominantHz is int && data.dominantHz >= 20 && data.dominantHz <= 8000
+        && (data.durationSec is float || data.durationSec is int) && data.durationSec >= 0.1 && data.durationSec <= 120
+        && data.translation is string && data.translation.size() >= 1 && data.translation.size() <= 300
+        && data.story is string && data.story.size() <= 400
+        && data.likesCount is int && data.likesCount >= 0
+        && data.commentsCount is int && data.commentsCount >= 0
+        && (!('lastCommentId' in data) || isValidId(data.lastCommentId))
+        && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLike(data) {
+      return data.keys().hasAll(['userId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'createdAt'])
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'body', 'postVisibility', 'createdAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'body', 'postVisibility', 'createdAt'])
+        && data.authorId is string && isValidId(data.authorId) && data.authorId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 300
+        && data.postVisibility == 'public'
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'catName', 'catBreed', 'catAgeMonths', 'updatedAt']);
+
+      match /settings/{settingId} {
+        allow get: if isValidId(userId) && settingId == 'alerts' && isOwner(userId);
+        allow create: if isVerified() && isValidId(userId) && settingId == 'alerts' && isOwner(userId)
+          && isValidAlertSettings(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && settingId == 'alerts' && isOwner(userId)
+          && isValidAlertSettings(incoming())
+          && incoming().userId == existing().userId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'dailyThreshold', 'anxietyBurstThreshold', 'nightAlertEnabled',
+            'nightStartHour', 'nightEndHour', 'browserNotifyEnabled', 'updatedAt'
+          ]);
+      }
+
+      match /soundLogs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(logId) && isOwner(userId)
+          && isValidSoundLog(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(logId) && isOwner(userId)
+          && isValidSoundLog(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['guardianNote', 'contextTag', 'guideCompleted', 'isShared', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+      }
+    }
+
+    match /communityPosts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId) && existing().visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isVerified() && isValidId(postId)
+        && isValidCommunityPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().commentsCount == 0
+        && !('lastCommentId' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(postId)
+        && isValidCommunityPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Author edits story or catName
+          (existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['story', 'catName', 'updatedAt'])) ||
+          // Action 2: Guardian adds an empathy like atomically
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount + 1
+            && !exists(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))) ||
+          // Action 3: Guardian removes an empathy like atomically
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount - 1
+            && exists(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/likes/$(request.auth.uid))) ||
+          // Action 4: Guardian increments commentsCount atomically with a new comment
+          (incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentId', 'updatedAt'])
+            && incoming().commentsCount == existing().commentsCount + 1
+            && 'lastCommentId' in incoming()
+            && !exists(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(incoming().lastCommentId))
+            && existsAfter(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(incoming().lastCommentId)))
+        );
+      allow delete: if isSignedIn() && isValidId(postId) && existing().authorId == request.auth.uid;
+
+      match /likes/{likeUserId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(likeUserId) && likeUserId == request.auth.uid;
+        allow create: if isVerified() && isValidId(postId) && isValidId(likeUserId)
+          && likeUserId == request.auth.uid
+          && exists(/databases/$(database)/documents/communityPosts/$(postId))
+          && isValidLike(incoming())
+          && incoming().createdAt == request.time;
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(likeUserId) && likeUserId == request.auth.uid;
+      }
+
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId) && existing().postVisibility == 'public';
+        allow list: if isSignedIn() && resource.data.postVisibility == 'public';
+        allow create: if isVerified() && isValidId(postId) && isValidId(commentId)
+          && exists(/databases/$(database)/documents/communityPosts/$(postId))
+          && isValidComment(incoming())
+          && incoming().createdAt == request.time;
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(commentId) && existing().authorId == request.auth.uid;
+      }
+    }
+  }
+}

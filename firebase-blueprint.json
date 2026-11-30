@@ -1,0 +1,373 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile and cat companion details for an authenticated guardian.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "catName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "catBreed": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "catAgeMonths": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "catName", "createdAt", "updatedAt"]
+    },
+    "AlertSettings": {
+      "title": "AlertSettings",
+      "description": "Guardian vocalization frequency alert thresholds and notification preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dailyThreshold": {
+          "type": "integer"
+        },
+        "anxietyBurstThreshold": {
+          "type": "integer"
+        },
+        "nightAlertEnabled": {
+          "type": "boolean"
+        },
+        "nightStartHour": {
+          "type": "integer"
+        },
+        "nightEndHour": {
+          "type": "integer"
+        },
+        "browserNotifyEnabled": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "dailyThreshold",
+        "anxietyBurstThreshold",
+        "nightAlertEnabled",
+        "nightStartHour",
+        "nightEndHour",
+        "browserNotifyEnabled",
+        "updatedAt"
+      ]
+    },
+    "SoundLog": {
+      "title": "SoundLog",
+      "description": "Recorded or uploaded cat vocalization analysis saved in the guardian's diary.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "catName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "emotionKey": {
+          "type": "string",
+          "enum": ["affection", "hunger", "play", "anxiety", "distress", "curiosity", "demand"]
+        },
+        "emotionLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "matchedPatternId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "matchedPatternName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "confidence": {
+          "type": "integer"
+        },
+        "dominantHz": {
+          "type": "integer"
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "translation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "actionGuide": {
+          "type": "array"
+        },
+        "avoidTip": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "contextTag": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "guardianNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "guideCompleted": {
+          "type": "boolean"
+        },
+        "isShared": {
+          "type": "boolean"
+        },
+        "recordedHour": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "catName",
+        "emotionKey",
+        "emotionLabel",
+        "matchedPatternId",
+        "matchedPatternName",
+        "confidence",
+        "dominantHz",
+        "durationSec",
+        "translation",
+        "actionGuide",
+        "avoidTip",
+        "contextTag",
+        "guardianNote",
+        "guideCompleted",
+        "isShared",
+        "recordedHour",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "A cat vocalization analysis shared by a guardian to the community feed.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "catName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "emotionKey": {
+          "type": "string",
+          "enum": ["affection", "hunger", "play", "anxiety", "distress", "curiosity", "demand"]
+        },
+        "emotionLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "matchedPatternId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "matchedPatternName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "dominantHz": {
+          "type": "integer"
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "translation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "story": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "likesCount": {
+          "type": "integer"
+        },
+        "commentsCount": {
+          "type": "integer"
+        },
+        "lastCommentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "catName",
+        "emotionKey",
+        "emotionLabel",
+        "matchedPatternId",
+        "matchedPatternName",
+        "dominantHz",
+        "durationSec",
+        "translation",
+        "story",
+        "likesCount",
+        "commentsCount",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PostLike": {
+      "title": "PostLike",
+      "description": "Empathy reaction from a guardian on a shared community post.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Warm comment left by a guardian on a shared community post.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "postVisibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["authorId", "authorName", "body", "postVisibility", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private guardian profile and cat companion metadata."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AlertSettings" },
+      "description": "Guardian vocalization frequency alert settings (settingId = alerts)."
+    },
+    "/users/{userId}/soundLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SoundLog" },
+      "description": "Personal cat vocalization diary entries."
+    },
+    "/communityPosts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Shared cat vocalization stories visible to signed-in guardians."
+    },
+    "/communityPosts/{postId}/likes/{likeUserId}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Empathy reaction marker keyed by user UID."
+    },
+    "/communityPosts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Community comments on a shared cat vocalization post."
+    }
+  }
+}
