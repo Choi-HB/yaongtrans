@@ -169,7 +169,7 @@ async function startServer() {
           },
         });
         const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('AUDIO_INSPECT_TIMEOUT')), 10000)
+          setTimeout(() => reject(new Error('AUDIO_INSPECT_TIMEOUT')), 4000)
         );
         const transcribeRes = await Promise.race([transcribePromise, timeoutPromise]);
         audioObservation = (transcribeRes.text ?? '').trim().slice(0, 400);
@@ -213,74 +213,84 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
 4. 집사가 바로 실천할 수 있는 구체적인 행동 가이드 3가지(actionGuide)와 피해야 할 행동 1가지(avoidTip)를 작성하세요.
 5. 모든 텍스트는 자연스럽고 다정한 한국어로 작성하세요.`;
 
-      const runAnalyze = () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: promptText,
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                isCatSound: { type: Type.BOOLEAN },
-                detectedSoundDescription: { type: Type.STRING },
-                emotionKey: {
-                  type: Type.STRING,
-                  enum: ['affection', 'hunger', 'play', 'anxiety', 'distress', 'curiosity', 'demand'],
-                },
-                emotionLabel: { type: Type.STRING },
-                matchedPatternId: { type: Type.STRING },
-                matchedPatternName: { type: Type.STRING },
-                similarityScore: { type: Type.INTEGER },
-                secondaryPatterns: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      patternId: { type: Type.STRING },
-                      patternName: { type: Type.STRING },
-                      similarity: { type: Type.INTEGER },
-                    },
-                    required: ['patternId', 'patternName', 'similarity'],
-                  },
-                },
-                translation: { type: Type.STRING },
-                acousticComparison: { type: Type.STRING },
-                actionGuide: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
-                },
-                avoidTip: { type: Type.STRING },
-              },
-              required: [
-                'isCatSound',
-                'detectedSoundDescription',
-                'emotionKey',
-                'emotionLabel',
-                'matchedPatternId',
-                'matchedPatternName',
-                'similarityScore',
-                'secondaryPatterns',
-                'translation',
-                'acousticComparison',
-                'actionGuide',
-                'avoidTip',
-              ],
+      const schemaConfig = {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            isCatSound: { type: Type.BOOLEAN },
+            detectedSoundDescription: { type: Type.STRING },
+            emotionKey: {
+              type: Type.STRING,
+              enum: ['affection', 'hunger', 'play', 'anxiety', 'distress', 'curiosity', 'demand'],
             },
+            emotionLabel: { type: Type.STRING },
+            matchedPatternId: { type: Type.STRING },
+            matchedPatternName: { type: Type.STRING },
+            similarityScore: { type: Type.INTEGER },
+            secondaryPatterns: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  patternId: { type: Type.STRING },
+                  patternName: { type: Type.STRING },
+                  similarity: { type: Type.INTEGER },
+                },
+                required: ['patternId', 'patternName', 'similarity'],
+              },
+            },
+            translation: { type: Type.STRING },
+            acousticComparison: { type: Type.STRING },
+            actionGuide: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            avoidTip: { type: Type.STRING },
           },
-        });
+          required: [
+            'isCatSound',
+            'detectedSoundDescription',
+            'emotionKey',
+            'emotionLabel',
+            'matchedPatternId',
+            'matchedPatternName',
+            'similarityScore',
+            'secondaryPatterns',
+            'translation',
+            'acousticComparison',
+            'actionGuide',
+            'avoidTip',
+          ],
+        },
+      };
 
-      const callWithRetry = async () => {
+      const callWithRetryAndFallback = async () => {
+        const modelsToTry: Array<{ model: string; thinkingLevel?: ThinkingLevel }> = [
+          { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
+          { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
+          { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
+        ];
+
         let lastErr: unknown;
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let i = 0; i < modelsToTry.length; i++) {
+          const candidate = modelsToTry[i];
           try {
-            return await runAnalyze();
+            return await ai.models.generateContent({
+              model: candidate.model,
+              contents: promptText,
+              config: {
+                ...schemaConfig,
+                ...(candidate.thinkingLevel
+                  ? { thinkingConfig: { thinkingLevel: candidate.thinkingLevel } }
+                  : {}),
+              },
+            });
           } catch (err) {
             lastErr = err;
             const st = (err as { status?: number })?.status;
-            if (st === 503 && attempt === 0) {
-              await new Promise((r) => setTimeout(r, 800));
+            if ((st === 503 || st === 500) && i < modelsToTry.length - 1) {
+              await new Promise((r) => setTimeout(r, 450 * (i + 1)));
               continue;
             }
             throw err;
@@ -290,7 +300,7 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
       };
 
       const response = await Promise.race([
-        callWithRetry(),
+        callWithRetryAndFallback(),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('ANALYZE_TIMEOUT')), 15000)
         ),
@@ -305,7 +315,12 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
 
       let parsed: Record<string, unknown> = {};
       if (cleanedJson) {
-        parsed = JSON.parse(cleanedJson) as Record<string, unknown>;
+        try {
+          parsed = JSON.parse(cleanedJson) as Record<string, unknown>;
+        } catch {
+          console.warn('Malformed JSON from model, raw length:', cleanedJson.length);
+          parsed = {};
+        }
       }
 
       // Normalize matchedPatternId to valid DB ID
@@ -316,7 +331,7 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
       const dbEntry = VOCAL_DB_SUMMARY.find((item) => item.id === safePatternId) || VOCAL_DB_SUMMARY[1];
 
       return res.json({
-        isCatSound: Boolean(parsed.isCatSound),
+        isCatSound: parsed.isCatSound !== undefined ? Boolean(parsed.isCatSound) : true,
         detectedSoundDescription: String(parsed.detectedSoundDescription || '').slice(0, 200),
         emotionKey: parsed.emotionKey || dbEntry.emotionKey,
         emotionLabel: String(parsed.emotionLabel || '감정 분석 완료').slice(0, 40),
