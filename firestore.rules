@@ -51,6 +51,53 @@ service cloud.firestore {
         && (list.size() < 5 || (list[4] is string && list[4].size() <= 160));
     }
 
+    function isValidEmotionSignalItem(item) {
+      return item is map
+        && item.keys().hasAll(['label', 'level'])
+        && item.keys().hasOnly(['label', 'level'])
+        && item.label is string && item.label.size() >= 1 && item.label.size() <= 40
+        && item.level in ['높음', '보통', '추가 확인 필요', '뚜렷한 근거 없음'];
+    }
+
+    function isValidEmotionSignalsList(list) {
+      return list is list
+        && list.size() <= 3
+        && (list.size() < 1 || isValidEmotionSignalItem(list[0]))
+        && (list.size() < 2 || isValidEmotionSignalItem(list[1]))
+        && (list.size() < 3 || isValidEmotionSignalItem(list[2]));
+    }
+
+    function isValidGuardianChecksList(list) {
+      return list is list
+        && list.size() <= 4
+        && (list.size() < 1 || (list[0] is string && list[0].size() <= 160))
+        && (list.size() < 2 || (list[1] is string && list[1].size() <= 160))
+        && (list.size() < 3 || (list[2] is string && list[2].size() <= 160))
+        && (list.size() < 4 || (list[3] is string && list[3].size() <= 160));
+    }
+
+    function isValidCatProfile(data) {
+      return data.keys().hasAll([
+          'userId', 'name', 'ageYears', 'gender',
+          'personality', 'vocalHabit', 'healthNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'ageYears', 'gender',
+          'personality', 'vocalHabit', 'healthNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.ageYears is int && data.ageYears >= 0 && data.ageYears <= 35
+        && data.gender in ['male', 'female', 'unknown']
+        && data.personality is string && data.personality.size() <= 60
+        && data.vocalHabit is string && data.vocalHabit.size() <= 60
+        && data.healthNotes is string && data.healthNotes.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'catName', 'createdAt', 'updatedAt'])
@@ -95,13 +142,17 @@ service cloud.firestore {
           'isShared', 'recordedHour', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'userId', 'catName', 'emotionKey', 'emotionLabel',
+          'userId', 'catId', 'catName', 'emotionKey', 'emotionLabel',
           'matchedPatternId', 'matchedPatternName', 'confidence',
           'dominantHz', 'durationSec', 'translation', 'actionGuide',
           'avoidTip', 'contextTag', 'guardianNote', 'guideCompleted',
-          'isShared', 'recordedHour', 'audioDataUrl', 'createdAt', 'updatedAt'
+          'isFavorite', 'isShared', 'recordedHour', 'audioDataUrl',
+          'repetitionCount', 'averageIntervalSec', 'pitchContour', 'volumeTrend',
+          'situationInterpretation', 'emotionSignals', 'guardianChecks',
+          'createdAt', 'updatedAt'
         ])
         && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && (!('catId' in data) || isValidId(data.catId))
         && data.catName is string && data.catName.size() >= 1 && data.catName.size() <= 40
         && data.emotionKey is string && isValidEmotionKey(data.emotionKey)
         && data.emotionLabel is string && data.emotionLabel.size() >= 1 && data.emotionLabel.size() <= 40
@@ -116,9 +167,17 @@ service cloud.firestore {
         && data.contextTag is string && data.contextTag.size() <= 40
         && data.guardianNote is string && data.guardianNote.size() <= 500
         && data.guideCompleted is bool
+        && (!('isFavorite' in data) || data.isFavorite is bool)
         && data.isShared is bool
         && data.recordedHour is int && data.recordedHour >= 0 && data.recordedHour <= 23
         && (!('audioDataUrl' in data) || (data.audioDataUrl is string && data.audioDataUrl.size() <= 280000 && data.audioDataUrl.matches('^data:audio/[a-zA-Z0-9.+\\-]+;base64,[A-Za-z0-9+/=]+$')))
+        && (!('repetitionCount' in data) || (data.repetitionCount is int && data.repetitionCount >= 1 && data.repetitionCount <= 50))
+        && (!('averageIntervalSec' in data) || ((data.averageIntervalSec is float || data.averageIntervalSec is int) && data.averageIntervalSec >= 0 && data.averageIntervalSec <= 30))
+        && (!('pitchContour' in data) || (data.pitchContour is string && data.pitchContour.size() <= 40))
+        && (!('volumeTrend' in data) || (data.volumeTrend is string && data.volumeTrend.size() <= 40))
+        && (!('situationInterpretation' in data) || (data.situationInterpretation is string && data.situationInterpretation.size() <= 400))
+        && (!('emotionSignals' in data) || isValidEmotionSignalsList(data.emotionSignals))
+        && (!('guardianChecks' in data) || isValidGuardianChecksList(data.guardianChecks))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -202,6 +261,24 @@ service cloud.firestore {
           ]);
       }
 
+      match /cats/{catId} {
+        allow get: if isValidId(userId) && isValidId(catId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(catId) && isOwner(userId)
+          && isValidCatProfile(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(catId) && isOwner(userId)
+          && isValidCatProfile(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'ageYears', 'gender', 'personality', 'vocalHabit', 'healthNotes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(catId) && isOwner(userId);
+      }
+
       match /soundLogs/{logId} {
         allow get: if isValidId(userId) && isValidId(logId) && isOwner(userId);
         allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
@@ -214,7 +291,7 @@ service cloud.firestore {
           && incoming().userId == existing().userId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['guardianNote', 'contextTag', 'guideCompleted', 'isShared', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['guardianNote', 'contextTag', 'guideCompleted', 'isFavorite', 'isShared', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(logId) && isOwner(userId);
       }
     }

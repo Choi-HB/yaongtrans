@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Mic,
   Square,
@@ -10,10 +10,17 @@ import {
   AlertCircle,
   Sparkles,
   RotateCcw,
+  UserPlus,
+  Eye,
 } from 'lucide-react';
-import type { AnalysisResult, VocalPattern } from '../types';
+import type {
+  AnalysisResult,
+  CatProfile,
+  EmotionSignalLevel,
+  SoundLogItem,
+  VocalPattern,
+} from '../types';
 import {
-  CAT_VOCAL_DATABASE,
   EMOTION_STYLES,
   HERO_STUDIO_IMAGE,
   getPatternById,
@@ -27,6 +34,11 @@ import {
 } from '../utils/audioAnalyzer';
 
 interface SoundAnalyzerViewProps {
+  cats: CatProfile[];
+  selectedCatId: string | null;
+  onSelectCat: (catId: string) => void;
+  onOpenCatManager: () => void;
+  logs: SoundLogItem[];
   defaultCatName: string;
   isSignedIn: boolean;
   onSaveToJournal: (result: AnalysisResult, guardianNote: string) => Promise<void>;
@@ -40,7 +52,30 @@ const CONTEXT_TAGS = ['일상', '식사 전', '놀이 중', '외출 후', '새�
 
 const QUICK_TEST_IDS = ['food_solicitation', 'greeting_chirrup', 'anxious_yowl'];
 
+function getSignalLevelStyle(level: EmotionSignalLevel): {
+  bg: string;
+  border: string;
+  text: string;
+} {
+  switch (level) {
+    case '높음':
+      return { bg: '#FCE8DB', border: '#F2C9B2', text: '#6E3524' };
+    case '보통':
+      return { bg: '#FDF2D0', border: '#EEDB9E', text: '#664611' };
+    case '추가 확인 필요':
+      return { bg: '#EDE7F3', border: '#D4C7E3', text: '#413054' };
+    case '뚜렷한 근거 없음':
+    default:
+      return { bg: '#F7EFE7', border: '#EADFD4', text: '#6E5C54' };
+  }
+}
+
 export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
+  cats,
+  selectedCatId,
+  onSelectCat,
+  onOpenCatManager,
+  logs,
   defaultCatName,
   isSignedIn,
   onSaveToJournal,
@@ -49,12 +84,19 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
   externalSamplePattern,
   onClearExternalSample,
 }) => {
-  const [catName, setCatName] = useState(defaultCatName || '모찌');
+  const activeCat = useMemo(
+    () => cats.find((c) => c.id === selectedCatId) || cats[0] || null,
+    [cats, selectedCatId]
+  );
+
+  const [catName, setCatName] = useState(activeCat?.name || defaultCatName || '야옹이');
   const [contextTag, setContextTag] = useState('일상');
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSec, setRecordingSec] = useState(0);
   const [liveLevels, setLiveLevels] = useState<number[]>(Array(28).fill(12));
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState(0);
+  const [analysisStepText, setAnalysisStepText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
 
@@ -63,6 +105,7 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const [sharedSuccess, setSharedSuccess] = useState(false);
+  const [micPermissionBlocked, setMicPermissionBlocked] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -71,12 +114,15 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
   const timerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const resultSectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (defaultCatName) {
+    if (activeCat?.name) {
+      setCatName(activeCat.name);
+    } else if (defaultCatName) {
       setCatName(defaultCatName);
     }
-  }, [defaultCatName]);
+  }, [activeCat, defaultCatName]);
 
   useEffect(() => {
     if (externalSamplePattern) {
@@ -115,7 +161,37 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
     }
   }
 
-  const [micPermissionBlocked, setMicPermissionBlocked] = useState(false);
+  // Baseline stats computed from saved logs for the selected cat
+  const catBaseline = useMemo(() => {
+    const matching = logs.filter((l) =>
+      activeCat ? l.catId === activeCat.id || (!l.catId && l.catName === activeCat.name) : l.catName === catName
+    );
+    if (matching.length < 2) return undefined;
+    const avgDominantHz = Math.round(
+      matching.reduce((acc, item) => acc + item.dominantHz, 0) / matching.length
+    );
+    const avgDurationSec = Number(
+      (matching.reduce((acc, item) => acc + item.durationSec, 0) / matching.length).toFixed(2)
+    );
+    const counts = new Map<string, number>();
+    for (const item of matching) {
+      counts.set(item.emotionLabel, (counts.get(item.emotionLabel) || 0) + 1);
+    }
+    let topEmotionLabel = '';
+    let topCount = 0;
+    for (const [label, count] of counts.entries()) {
+      if (count > topCount) {
+        topCount = count;
+        topEmotionLabel = label;
+      }
+    }
+    return {
+      logCount: matching.length,
+      avgDominantHz,
+      avgDurationSec,
+      topEmotionLabel,
+    };
+  }, [logs, activeCat, catName]);
 
   async function startRecording() {
     setErrorMsg(null);
@@ -124,7 +200,7 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
     setSharedSuccess(false);
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setErrorMsg('현재 환경에서는 마이크 녹음을 지원하지 않습니다. 오디오 파일 업로드나 샘플 테스트를 이용해 주세요.');
+      setErrorMsg('현재 환경에서는 마이크 녹음을 지원하지 않습니다. 음성 파일 업로드나 샘플 테스트를 이용해 주세요.');
       return;
     }
 
@@ -166,7 +242,7 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
 
       if (typeof MediaRecorder === 'undefined') {
         stopMediaCleanup();
-        setErrorMsg('이 브라우저는 실시간 녹음 인코더를 지원하지 않습니다. 오디오 파일을 업로드해 주세요.');
+        setErrorMsg('이 브라우저는 실시간 녹음 인코더를 지원하지 않습니다. 음성 파일을 업로드해 주세요.');
         return;
       }
 
@@ -224,12 +300,12 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       setIsRecording(false);
       const errName = err instanceof Error ? err.name : '';
       if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
-        setErrorMsg('연결된 마이크 장치를 찾을 수 없습니다. 마이크 연결을 확인하거나 샘플 테스트·오디오 파일 업로드를 이용해 주세요.');
+        setErrorMsg('연결된 마이크 장치를 찾을 수 없습니다. 마이크 연결을 확인하거나 샘플 테스트·음성 파일 업로드를 이용해 주세요.');
       } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
         setErrorMsg('다른 프로그램이 마이크를 사용 중이어서 접근할 수 없습니다. 다른 앱을 닫고 다시 시도해 주세요.');
       } else {
         setMicPermissionBlocked(true);
-        setErrorMsg('마이크 접근 권한이 차단되었거나 미리보기 창에서 제한되었습니다. 브라우저 주소창의 마이크 권한을 허용하거나, 새 창에서 열기 / 오디오 업로드 / 샘플 테스트를 이용해 주세요.');
+        setErrorMsg('마이크 접근 권한이 차단되었거나 미리보기 창에서 제한되었습니다. 브라우저 주소창의 마이크 권한을 허용하거나, 새 창에서 열기 / 음성 업로드 / 샘플 테스트를 이용해 주세요.');
       }
     }
   }
@@ -262,26 +338,34 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
     setSharedSuccess(false);
     try {
       setIsAnalyzing(true);
+      setAnalysisProgress(15);
+      setAnalysisStepText('샘플 고양이 울음 음원을 준비하는 중...');
       const wavBlob = await synthesizeCatSampleWav(pattern);
       await processAndAnalyzeBlob(wavBlob);
     } catch (err) {
       setIsAnalyzing(false);
+      setAnalysisProgress(0);
       setErrorMsg(err instanceof Error ? err.message : '샘플 오디오 생성 중 오류가 발생했습니다.');
     }
   }
 
   async function processAndAnalyzeBlob(rawBlob: Blob) {
     setIsAnalyzing(true);
+    setAnalysisProgress(25);
+    setAnalysisStepText('1/3 · 소리의 길이, 반복 횟수, 음높이·음량 변화를 측정하는 중...');
     setErrorMsg(null);
 
     try {
-      // Normalize recorded audio to clean 16kHz WAV in a single decode pass
       let uploadBlob = rawBlob;
       let features = {
         dominantHz: 480,
         pitchVariance: 40,
         durationSec: Math.max(1, Number((recordingSec || 1.2).toFixed(2))),
         rmsEnergy: 0.22,
+        repetitionCount: 1,
+        averageIntervalSec: 0,
+        pitchContour: '일정한 톤',
+        volumeTrend: '비교적 일정함',
         waveformBars: Array.from({ length: 40 }, (_, i) => 20 + ((i * 19) % 60)),
         spectrumBands: Array.from({ length: 16 }, (_, i) => 25 + ((i * 23) % 60)),
       };
@@ -291,12 +375,19 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
         features = prepared.features;
         uploadBlob = prepared.wavBlob;
       } catch {
-        // Keep original blob and fallback DSP metrics if browser codec decode is unsupported
+        // Fallback DSP metrics when browser cannot decode uploaded format directly
       }
+
+      setAnalysisProgress(55);
+      setAnalysisStepText('2/3 · 고양이 울음 특징 및 배경 소음을 판별하는 중...');
 
       const audioBase64 = await blobToBase64(uploadBlob);
       const controller = new AbortController();
       const fetchTimeout = window.setTimeout(() => controller.abort(), 35000);
+      const progressTimer = window.setTimeout(() => {
+        setAnalysisProgress(85);
+        setAnalysisStepText('3/3 · 감정 신호와 상황 해석, 보호자 조언을 정리하는 중...');
+      }, 2200);
 
       let response: Response;
       try {
@@ -312,16 +403,31 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
             mimeType: uploadBlob.type || 'audio/wav',
             catName: catName.trim() || '우리 고양이',
             contextTag,
+            catProfile: activeCat
+              ? {
+                  ageYears: activeCat.ageYears,
+                  gender: activeCat.gender,
+                  personality: activeCat.personality,
+                  vocalHabit: activeCat.vocalHabit,
+                  healthNotes: activeCat.healthNotes,
+                }
+              : undefined,
+            catBaseline,
             acoustics: {
               dominantHz: features.dominantHz,
               pitchVariance: features.pitchVariance,
               durationSec: features.durationSec,
               rmsEnergy: features.rmsEnergy,
+              repetitionCount: features.repetitionCount,
+              averageIntervalSec: features.averageIntervalSec,
+              pitchContour: features.pitchContour,
+              volumeTrend: features.volumeTrend,
             },
           }),
         });
       } finally {
         window.clearTimeout(fetchTimeout);
+        window.clearTimeout(progressTimer);
       }
 
       if (response.type === 'opaqueredirect' || response.status === 0) {
@@ -330,7 +436,7 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
 
       if (response.status === 404 || response.status === 405) {
         throw new Error(
-          `음성 분석 서버(/api/analyze-cat-sound)가 실행 중이 아닙니다 (HTTP ${response.status}). Cloudflare Pages 같은 정적 호스팅에서는 백엔드 API가 동작하지 않으므로 Node.js 서버(server.ts)가 함께 실행되는 환경(AI Studio 또는 Cloud Run)에서 이용해 주세요.`
+          `음성 분석 서버(/api/analyze-cat-sound)가 응답하지 않습니다 (HTTP ${response.status}). 서버 배포 상태를 확인해 주세요.`
         );
       }
 
@@ -362,17 +468,24 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       const audioDataUrl = await encodeAudioForStorage(rawBlob);
       const parsedResult = payload as unknown as Omit<
         AnalysisResult,
-        'acoustics' | 'audioUrl' | 'audioDataUrl' | 'contextTag' | 'catName'
+        'acoustics' | 'audioUrl' | 'audioDataUrl' | 'contextTag' | 'catId' | 'catName'
       >;
+
+      setAnalysisProgress(100);
       setResult({
         ...parsedResult,
         acoustics: features,
         audioUrl,
         audioDataUrl,
         contextTag,
+        catId: activeCat?.id,
         catName: catName.trim() || '우리 고양이',
       });
       setGuardianNote('');
+
+      window.setTimeout(() => {
+        resultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         setErrorMsg('음성 분석 요청 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.');
@@ -381,6 +494,8 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       }
     } finally {
       setIsAnalyzing(false);
+      setAnalysisProgress(0);
+      setAnalysisStepText('');
     }
   }
 
@@ -411,7 +526,7 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       setIsSharing(true);
       await onShareToCommunity(
         result,
-        guardianNote.trim() || `${result.catName}의 "${result.matchedPatternName}" 소리를 해석해 보았어요.`
+        guardianNote.trim() || `${result.catName}: "${result.headlineMessage}" (${result.situationInterpretation})`
       );
       setSharedSuccess(true);
     } catch (err) {
@@ -426,150 +541,74 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
 
   return (
     <div className="space-y-10">
-      {/* Hero + Recording Studio 2-Column Split */}
+      {/* Primary Entry: Action-First Recording Studio + Companion Context */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left Column: Editorial Warm Cat Visual & Companion Context */}
-        <div className="lg:col-span-6 bg-white border border-[#EADFD4] rounded-3xl overflow-hidden flex flex-col">
-          <div className="relative h-60 sm:h-72 lg:h-64 w-full bg-[#FCE8DB] overflow-hidden">
-            <img
-              src={HERO_STUDIO_IMAGE}
-              alt="따뜻한 햇살 아래 앉아 있는 크림색 고양이"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#2C1F1A]/85 via-[#2C1F1A]/30 to-transparent flex flex-col justify-end p-6">
-              <p className="text-xs text-[#FCE8DB] mb-1">
-                야옹번역실 · 반려묘 울음소리 감정 통역 스튜디오
-              </p>
-              <h1 className="text-2xl sm:text-3xl font-semibold text-white leading-tight">
-                고양이의 작은 야옹 속에 담긴 마음을 들어보세요
-              </h1>
-              <p className="text-xs sm:text-sm text-[#FDF9F5]/90 mt-2 leading-relaxed">
-                울음소리를 녹음해 감정을 통역하고, 맞춤 케어 가이드·감정 일지·빈도 알림·집사 커뮤니티까지 한곳에서 관리합니다.
-              </p>
-            </div>
-          </div>
-
-          <div className="p-6 sm:p-7 flex-1 flex flex-col justify-between space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {/* Right-Side Primary Action Studio (Shown first on mobile for immediate action!) */}
+        <div className="lg:col-span-7 lg:order-2 bg-white border border-[#EADFD4] rounded-3xl p-6 sm:p-8 flex flex-col justify-between space-y-6">
+          <div className="space-y-2">
+            <div className="flex items-start justify-between gap-4">
               <div>
-                <label
-                  htmlFor="cat-name-input"
-                  className="block text-xs font-medium text-[#6E5C54] mb-1.5"
-                >
-                  반려묘 이름
-                </label>
-                <input
-                  id="cat-name-input"
-                  type="text"
-                  maxLength={40}
-                  value={catName}
-                  onChange={(e) => setCatName(e.target.value)}
-                  placeholder="예: 모찌, 치즈"
-                  className="w-full h-11 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="context-tag-select"
-                  className="block text-xs font-medium text-[#6E5C54] mb-1.5"
-                >
-                  현재 상황
-                </label>
-                <select
-                  id="context-tag-select"
-                  value={contextTag}
-                  onChange={(e) => setContextTag(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
-                >
-                  {CONTEXT_TAGS.map((tag) => (
-                    <option key={tag} value={tag}>
-                      {tag}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-[#EADFD4]">
-              <div className="flex items-center justify-between mb-2.5">
-                <span className="text-xs font-medium text-[#6E5C54]">
-                  고양이가 자고 있다면? 음향 합성 샘플로 바로 테스트하기
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {QUICK_TEST_IDS.map((id) => {
-                  const pattern = getPatternById(id);
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      disabled={isAnalyzing || isRecording}
-                      onClick={() => void runSampleAnalysis(pattern)}
-                      className="px-3.5 py-2 rounded-xl text-xs font-medium border border-[#EADFD4] bg-[#FDF9F5] text-[#3D2E28] hover:bg-[#FCE8DB] hover:border-[#F2C9B2] transition-colors disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {pattern.name} 테스트
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column: Live Acoustic Recording Studio */}
-        <div className="lg:col-span-6 bg-white border border-[#EADFD4] rounded-3xl p-6 sm:p-8 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-4 mb-5">
-              <div>
-                <h2 className="text-lg font-semibold text-[#3D2E28]">
-                  고양이 소리 녹음 스튜디오
-                </h2>
-                <p className="text-sm text-[#6E5C54] mt-0.5">
-                  실시간 마이크로 녹음하거나 오디오 파일을 올려 데이터베이스와 비교합니다.
+                <h1 className="text-2xl sm:text-3xl font-semibold text-[#3D2E28] leading-tight text-balance">
+                  우리 고양이는 지금 무슨 말을 할까?
+                </h1>
+                <p className="text-sm text-[#6E5C54] mt-2 leading-relaxed">
+                  울음소리를 들려주면 음향 특징과 감정 신호를 분석해 상황 해석과 보호자 조언을 드립니다.
                 </p>
               </div>
-              <span className="font-mono-tabular text-sm font-medium text-[#6E5C54] whitespace-nowrap">
+              <span className="font-mono-tabular text-sm font-medium text-[#6E5C54] whitespace-nowrap pt-1">
                 {isRecording ? `00:${String(recordingSec).padStart(2, '0')} / 00:15` : '최대 15초'}
               </span>
             </div>
+          </div>
 
-            {/* Live Waveform Box */}
-            <div className="bg-[#FDF9F5] border border-[#EADFD4] rounded-2xl p-5 mb-6">
-              <div className="h-28 flex items-end justify-between gap-1.5" aria-hidden="true">
-                {liveLevels.map((lvl, idx) => (
+          {/* Live Waveform & Progress Area */}
+          <div className="bg-[#FDF9F5] border border-[#EADFD4] rounded-2xl p-5 space-y-4">
+            <div className="h-28 flex items-end justify-between gap-1.5" aria-hidden="true">
+              {liveLevels.map((lvl, idx) => (
+                <div
+                  key={idx}
+                  className="flex-1 rounded-full transition-all duration-100"
+                  style={{
+                    height: `${isAnalyzing ? 30 + ((idx * 19) % 55) : lvl}%`,
+                    backgroundColor: isRecording
+                      ? '#D97757'
+                      : isAnalyzing
+                        ? '#C58B2A'
+                        : '#E6D6C7',
+                  }}
+                />
+              ))}
+            </div>
+
+            {isAnalyzing ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-[#3D2E28]">
+                  <span>{analysisStepText || '고양이 울음소리를 분석하고 있습니다...'}</span>
+                  <span className="font-mono-tabular text-[#D97757]">{analysisProgress}%</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-[#EADFD4] overflow-hidden">
                   <div
-                    key={idx}
-                    className="flex-1 rounded-full transition-all duration-100"
-                    style={{
-                      height: `${isAnalyzing ? 35 + ((idx * 17) % 45) : lvl}%`,
-                      backgroundColor: isRecording
-                        ? '#D97757'
-                        : isAnalyzing
-                          ? '#C58B2A'
-                          : '#E6D6C7',
-                    }}
+                    className="h-full rounded-full bg-[#D97757] transition-all duration-300"
+                    style={{ width: `${analysisProgress}%` }}
                   />
-                ))}
+                </div>
               </div>
-              <div className="mt-4 flex items-center justify-between text-xs text-[#6E5C54]">
+            ) : (
+              <div className="flex items-center justify-between text-xs text-[#6E5C54]">
                 <span>
                   {isRecording
-                    ? '고양이의 울음소리를 듣고 있습니다...'
-                    : isAnalyzing
-                      ? '주파수 스펙트럼 추출 및 데이터베이스 대조 중...'
-                      : '마이크 버튼을 눌러 1~15초간 소리를 들려주세요'}
+                    ? '고양이의 울음소리를 실시간으로 녹음하고 있습니다...'
+                    : '녹음 버튼을 누르고 고양이의 소리를 1~15초간 들려주세요'}
                 </span>
                 <span className="font-mono-tabular">16kHz PCM</span>
               </div>
-            </div>
+            )}
           </div>
 
           {errorMsg && (
             <div
               role="alert"
-              className="mb-5 p-4 rounded-2xl bg-[#F9E2E2] border border-[#EAC0C0] text-[#632222] text-sm space-y-2"
+              className="p-4 rounded-2xl bg-[#F9E2E2] border border-[#EAC0C0] text-[#632222] text-sm space-y-2"
             >
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
@@ -590,60 +629,201 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
             </div>
           )}
 
-          {/* Primary Studio Controls */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          {/* Distinct Primary Live Recording vs Secondary File Upload */}
+          <div className="space-y-4">
             {!isRecording ? (
               <button
                 type="button"
                 disabled={isAnalyzing}
                 onClick={() => void startRecording()}
-                className="flex-1 min-h-[48px] px-6 py-3 rounded-2xl bg-[#D97757] hover:bg-[#C86446] text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
+                className="w-full min-h-[54px] px-6 py-3.5 rounded-2xl bg-[#D97757] hover:bg-[#C86446] text-white font-semibold text-base flex items-center justify-center gap-2.5 transition-colors disabled:opacity-50 whitespace-nowrap"
               >
-                <Mic className="w-4 h-4" />
-                {isAnalyzing ? '감정 해석 중...' : '녹음 시작하기'}
+                <Mic className="w-5 h-5" />
+                {isAnalyzing ? `음향·감정 분석 중 (${analysisProgress}%)` : '고양이 울음소리 녹음하기'}
               </button>
             ) : (
               <button
                 type="button"
                 onClick={stopRecording}
-                className="flex-1 min-h-[48px] px-6 py-3 rounded-2xl bg-[#3D2E28] hover:bg-[#2C1F1A] text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                className="w-full min-h-[54px] px-6 py-3.5 rounded-2xl bg-[#3D2E28] hover:bg-[#2C1F1A] text-white font-semibold text-base flex items-center justify-center gap-2.5 transition-colors whitespace-nowrap"
               >
                 <Square className="w-4 h-4 fill-current" />
-                녹음 완료 및 해석하기
+                녹음 완료 및 분석 시작하기
               </button>
             )}
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="audio/*"
-              onChange={(e) => void handleFileUpload(e)}
-              className="hidden"
+            <div className="pt-3 border-t border-[#EADFD4] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span className="text-xs text-[#6E5C54]">
+                또는 이미 녹음해 둔 기존 음성 파일을 업로드하세요
+              </span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="audio/*"
+                onChange={(e) => void handleFileUpload(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={isRecording || isAnalyzing}
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#FDF9F5] hover:bg-[#F7EFE7] border border-[#EADFD4] text-[#3D2E28] font-medium text-xs inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                음성 파일 업로드
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Left Column: Visual + Multi-Cat Profile Selector & Quick Test */}
+        <div className="lg:col-span-5 lg:order-1 bg-white border border-[#EADFD4] rounded-3xl overflow-hidden flex flex-col">
+          <div className="relative h-52 sm:h-60 w-full bg-[#FCE8DB] overflow-hidden">
+            <img
+              src={HERO_STUDIO_IMAGE}
+              alt="따뜻한 햇살 아래 앉아 있는 크림색 고양이"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
             />
-            <button
-              type="button"
-              disabled={isRecording || isAnalyzing}
-              onClick={() => fileInputRef.current?.click()}
-              className="min-h-[48px] px-5 py-3 rounded-2xl bg-[#FDF9F5] hover:bg-[#F7EFE7] border border-[#EADFD4] text-[#3D2E28] font-medium text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
-            >
-              <Upload className="w-4 h-4" />
-              오디오 파일 올리기
-            </button>
+            <div className="absolute inset-0 bg-gradient-to-t from-[#2C1F1A]/85 via-[#2C1F1A]/30 to-transparent flex flex-col justify-end p-5">
+              <p className="text-xs text-[#FCE8DB] mb-1">
+                음향 분석 · 감정 추정 · 상황 해석 · 보호자 조언
+              </p>
+              <p className="text-base font-semibold text-white leading-snug">
+                고양이마다 다른 울음 특징과 상황을 함께 살핍니다
+              </p>
+            </div>
+          </div>
+
+          <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between space-y-5">
+            {/* Multi-Cat Profile Picker */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#6E5C54]">우리 집 고양이 선택</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isSignedIn) {
+                      onRequestSignIn();
+                    } else {
+                      onOpenCatManager();
+                    }
+                  }}
+                  className="text-xs font-medium text-[#D97757] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  {isSignedIn ? '고양이 프로필 관리' : '로그인 후 프로필 등록'}
+                </button>
+              </div>
+
+              {isSignedIn && cats.length > 0 ? (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {cats.map((cat) => {
+                      const active = activeCat?.id === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => onSelectCat(cat.id)}
+                          className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-[#FCE8DB] border-[#D97757] text-[#3D2E28]'
+                              : 'bg-[#FDF9F5] border-[#EADFD4] text-[#6E5C54] hover:text-[#3D2E28]'
+                          }`}
+                        >
+                          {cat.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {activeCat && (
+                    <p className="text-xs text-[#6E5C54]">
+                      {activeCat.ageYears}세 ·{' '}
+                      {activeCat.gender === 'male'
+                        ? '남아'
+                        : activeCat.gender === 'female'
+                          ? '여아'
+                          : '성별 미지정'}
+                      {activeCat.personality ? ` · ${activeCat.personality}` : ''}
+                      {activeCat.vocalHabit ? ` · ${activeCat.vocalHabit}` : ''}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <input
+                    id="cat-name-input"
+                    type="text"
+                    maxLength={40}
+                    value={catName}
+                    onChange={(e) => setCatName(e.target.value)}
+                    placeholder="반려묘 이름 (예: 야옹이, 모찌)"
+                    aria-label="반려묘 이름"
+                    className="w-full h-11 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="context-tag-select"
+                  className="block text-xs font-medium text-[#6E5C54] mb-1.5"
+                >
+                  현재 상황 (상황 해석 정확도에 반영됩니다)
+                </label>
+                <select
+                  id="context-tag-select"
+                  value={contextTag}
+                  onChange={(e) => setContextTag(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
+                >
+                  {CONTEXT_TAGS.map((tag) => (
+                    <option key={tag} value={tag}>
+                      {tag}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-[#EADFD4]">
+              <span className="block text-xs font-medium text-[#6E5C54] mb-2">
+                고양이가 자고 있다면? 샘플 음원으로 체험하기
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {QUICK_TEST_IDS.map((id) => {
+                  const pattern = getPatternById(id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      disabled={isAnalyzing || isRecording}
+                      onClick={() => void runSampleAnalysis(pattern)}
+                      className="px-3 py-2 rounded-xl text-xs font-medium border border-[#EADFD4] bg-[#FDF9F5] text-[#3D2E28] hover:bg-[#FCE8DB] hover:border-[#F2C9B2] transition-colors disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {pattern.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Analysis Result View */}
+      {/* Comprehensive Analysis Result View */}
       {result && matchedPattern && emotionStyle && (
         <section
+          ref={resultSectionRef}
           aria-live="polite"
           className="bg-white border border-[#EADFD4] rounded-3xl p-6 sm:p-8 space-y-8"
         >
-          {/* Top Emotion Summary Row */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b border-[#EADFD4]">
-            <div className="flex items-start sm:items-center gap-5">
+          {/* Header Row */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-6 border-b border-[#EADFD4]">
+            <div className="flex items-start sm:items-center gap-4">
               <div
-                className="w-20 h-20 rounded-2xl overflow-hidden shrink-0 border"
+                className="w-16 h-16 rounded-2xl overflow-hidden shrink-0 border"
                 style={{
                   backgroundColor: emotionStyle.pastelBg,
                   borderColor: emotionStyle.pastelBorder,
@@ -658,27 +838,22 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center">
-                    <Sparkles className="w-7 h-7" style={{ color: emotionStyle.accentHex }} />
+                    <Sparkles className="w-6 h-6" style={{ color: emotionStyle.accentHex }} />
                   </div>
                 )}
               </div>
 
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-[#6E5C54] mb-1">
-                  <span>{result.catName}</span>
+                  <span className="font-semibold text-[#3D2E28]">{result.catName}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{result.contextTag}</span>
+                  <span>상황: {result.contextTag}</span>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono-tabular">{result.acoustics.dominantHz} Hz</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono-tabular">{result.acoustics.durationSec}초</span>
+                  <span>패턴 일치도 {result.similarityScore}%</span>
                 </div>
-                <h2 className="text-2xl font-semibold text-[#3D2E28]">
-                  {result.emotionLabel}
+                <h2 className="text-xl sm:text-2xl font-semibold text-[#3D2E28]">
+                  고양이 소리 종합 통역 결과
                 </h2>
-                <p className="text-sm text-[#6E5C54] mt-1">
-                  데이터베이스 매칭: <strong className="font-medium text-[#3D2E28]">{result.matchedPatternName}</strong> (일치도 <span className="font-mono-tabular">{result.similarityScore}%</span>)
-                </p>
               </div>
             </div>
 
@@ -690,16 +865,16 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
                     const audio = new Audio(result.audioUrl);
                     void audio.play();
                   }}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm font-medium text-[#3D2E28] hover:bg-[#F7EFE7] flex items-center gap-2 transition-colors whitespace-nowrap"
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs font-medium text-[#3D2E28] hover:bg-[#F7EFE7] flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
-                  <Volume2 className="w-4 h-4" />
+                  <Volume2 className="w-4 h-4 text-[#D97757]" />
                   녹음 다시 듣기
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => void playPatternPreview(matchedPattern)}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm font-medium text-[#3D2E28] hover:bg-[#F7EFE7] flex items-center gap-2 transition-colors whitespace-nowrap"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs font-medium text-[#3D2E28] hover:bg-[#F7EFE7] flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <Volume2 className="w-4 h-4" />
                 기준음 비교 재생
@@ -707,9 +882,9 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
               <button
                 type="button"
                 onClick={() => setResult(null)}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl text-sm text-[#6E5C54] hover:text-[#3D2E28] hover:bg-[#FDF9F5] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="min-h-[42px] px-3 py-2 rounded-xl text-xs text-[#6E5C54] hover:text-[#3D2E28] hover:bg-[#FDF9F5] flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="w-3.5 h-3.5" />
                 닫기
               </button>
             </div>
@@ -717,45 +892,115 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
 
           {!result.isCatSound && (
             <div className="p-4 rounded-2xl bg-[#FDF2D0] border border-[#EEDB9E] text-sm text-[#664611]">
-              안내: 녹음된 소리에서 고양이 울음소리 특징이 약하게 감지되었습니다 ({result.detectedSoundDescription}). 아래 결과는 가장 근접한 음향 패턴 기준의 참고 해석입니다.
+              안내: 녹음된 소리에서 고양이 울음소리 특징이 뚜렷하지 않거나 사람 말소리·배경 소음이 섞여 있습니다 ({result.detectedSoundDescription}). 아래 내용은 참고용으로만 확인해 주세요.
             </div>
           )}
 
-          {/* Cat Translation Message */}
+          {/* 1. AI 추정 메시지 & 상황 해석 */}
           <div
-            className="rounded-2xl p-6 border"
+            className="rounded-2xl p-6 border space-y-3"
             style={{
               backgroundColor: emotionStyle.pastelBg,
               borderColor: emotionStyle.pastelBorder,
             }}
           >
-            <p className="text-xs font-medium mb-2" style={{ color: emotionStyle.textHex }}>
-              {result.catName}의 속마음 번역
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold" style={{ color: emotionStyle.textHex }}>
+                {result.catName}의 추정 메시지 ({result.emotionLabel})
+              </span>
+              <span className="text-xs" style={{ color: emotionStyle.textHex }}>
+                기준 패턴: {result.matchedPatternName}
+              </span>
+            </div>
             <p className="text-xl sm:text-2xl font-semibold leading-snug text-[#3D2E28]">
-              “{result.translation}”
+              {result.headlineMessage}
             </p>
-            <p className="text-sm mt-3 leading-relaxed" style={{ color: emotionStyle.textHex }}>
-              {result.acousticComparison}
+            <p className="text-sm text-[#3D2E28] leading-relaxed">
+              {result.situationInterpretation}
             </p>
           </div>
 
-          {/* Two-column Acoustic Comparison & Action Guide */}
+          {/* 2. 감정 신호 추정 (신뢰 수준 표시) */}
+          <div className="space-y-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-base font-semibold text-[#3D2E28]">
+                감정 신호 추정 (AI가 추정한 감정과 의도)
+              </h3>
+              <span className="text-xs text-[#8B766C]">
+                음성만으로 감정을 확정할 수 없습니다
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {result.emotionSignals.map((sig, idx) => {
+                const sigStyle = getSignalLevelStyle(sig.level);
+                return (
+                  <div
+                    key={idx}
+                    className="p-4 rounded-2xl border flex items-center justify-between gap-3"
+                    style={{
+                      backgroundColor: sigStyle.bg,
+                      borderColor: sigStyle.border,
+                    }}
+                  >
+                    <span className="text-sm font-medium text-[#3D2E28]">{sig.label}</span>
+                    <span
+                      className="text-xs font-semibold whitespace-nowrap"
+                      style={{ color: sigStyle.text }}
+                    >
+                      {sig.level}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. 실제로 측정된 음향 특징 + 보호자 확인 사항 & 조언 */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            {/* Acoustic Database Match Chart */}
+            {/* Left: Measured Acoustics (100% DSP Measurements) */}
             <div className="lg:col-span-5 space-y-5">
               <div>
                 <h3 className="text-base font-semibold text-[#3D2E28] mb-1">
-                  음향 스펙트럼 및 데이터베이스 비교
+                  실제로 측정된 소리 특징
                 </h3>
                 <p className="text-xs text-[#6E5C54]">
-                  실측 주파수({result.acoustics.dominantHz} Hz)와 기준 DB({matchedPattern.freqRangeHz[0]}–{matchedPattern.freqRangeHz[1]} Hz) 대조
+                  녹음 음원에서 직접 계산된 객관적 음향 수치입니다.
                 </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4]">
+                  <p className="text-xs text-[#6E5C54]">울음소리 길이</p>
+                  <p className="text-base font-semibold font-mono-tabular text-[#3D2E28] mt-0.5">
+                    {result.acoustics.durationSec}초
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4]">
+                  <p className="text-xs text-[#6E5C54]">반복 횟수</p>
+                  <p className="text-base font-semibold font-mono-tabular text-[#3D2E28] mt-0.5">
+                    {result.acoustics.repetitionCount}회
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4]">
+                  <p className="text-xs text-[#6E5C54]">음높이 변화</p>
+                  <p className="text-sm font-semibold text-[#3D2E28] mt-0.5">
+                    {result.acoustics.pitchContour} ({result.acoustics.dominantHz} Hz)
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4]">
+                  <p className="text-xs text-[#6E5C54]">음량 변화 · 울음 간격</p>
+                  <p className="text-sm font-semibold text-[#3D2E28] mt-0.5">
+                    {result.acoustics.volumeTrend} ·{' '}
+                    {result.acoustics.repetitionCount > 1
+                      ? `${result.acoustics.averageIntervalSec}초`
+                      : '단일 발성'}
+                  </p>
+                </div>
               </div>
 
               {/* 16-Band Spectrum Visualization */}
               <div className="bg-[#FDF9F5] border border-[#EADFD4] rounded-2xl p-4">
-                <div className="h-28 flex items-end gap-1.5">
+                <div className="h-24 flex items-end gap-1.5">
                   {result.acoustics.spectrumBands.map((val, i) => (
                     <div key={i} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
                       <div
@@ -777,79 +1022,68 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
                 </div>
               </div>
 
-              {/* Top 3 DB Candidate Matches */}
-              <div className="space-y-3">
-                <p className="text-xs font-medium text-[#6E5C54]">유사도 상위 패턴</p>
-                {(result.secondaryPatterns.length > 0
-                  ? result.secondaryPatterns
-                  : [
-                      {
-                        patternId: result.matchedPatternId,
-                        patternName: result.matchedPatternName,
-                        similarity: result.similarityScore,
-                      },
-                    ]
-                ).map((item) => (
-                  <div key={item.patternId} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-[#3D2E28] font-medium truncate pr-2">
-                        {item.patternName}
-                      </span>
-                      <span className="font-mono-tabular text-[#6E5C54] shrink-0">
-                        {item.similarity}%
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-[#F7EFE7] overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${Math.min(100, Math.max(8, item.similarity))}%`,
-                          backgroundColor: emotionStyle.accentHex,
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
+              {result.acousticComparison && (
+                <p className="text-xs text-[#6E5C54] leading-relaxed">
+                  {result.acousticComparison}
+                </p>
+              )}
             </div>
 
-            {/* Guardian Action Guide */}
-            <div className="lg:col-span-7 space-y-5">
-              <div>
-                <h3 className="text-base font-semibold text-[#3D2E28] mb-1">
-                  집사 행동 가이드
+            {/* Right: Guardian Observation Checks & Care Advice */}
+            <div className="lg:col-span-7 space-y-6">
+              {/* Guardian Verification Checklist */}
+              <div className="space-y-3">
+                <h3 className="text-base font-semibold text-[#3D2E28] flex items-center gap-2">
+                  <Eye className="w-4 h-4 text-[#D97757]" />
+                  보호자가 추가로 확인해야 할 사항
                 </h3>
-                <p className="text-xs text-[#6E5C54]">
-                  현재 감정에 맞추어 바로 실천할 수 있는 맞춤 케어 방법입니다.
-                </p>
+                <ul className="space-y-2">
+                  {result.guardianChecks.map((check, i) => (
+                    <li
+                      key={i}
+                      className="p-3.5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28] flex items-start gap-2.5"
+                    >
+                      <span className="font-mono-tabular text-xs font-semibold text-[#D97757] mt-0.5 shrink-0">
+                        확인 {i + 1}.
+                      </span>
+                      <span>{check}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
 
-              <ol className="space-y-3">
-                {result.actionGuide.map((step, index) => (
-                  <li
-                    key={index}
-                    className="p-4 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] flex items-start gap-3"
-                  >
-                    <span className="font-mono-tabular text-xs font-semibold text-[#D97757] mt-0.5 shrink-0">
-                      0{index + 1}.
-                    </span>
-                    <span className="text-sm text-[#3D2E28] leading-relaxed">{step}</span>
-                  </li>
-                ))}
-              </ol>
+              {/* Actionable Advice */}
+              <div className="space-y-3">
+                <h3 className="text-base font-semibold text-[#3D2E28]">
+                  보호자에게 드리는 조언
+                </h3>
+                <ol className="space-y-2.5">
+                  {result.actionGuide.map((step, index) => (
+                    <li
+                      key={index}
+                      className="p-3.5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] flex items-start gap-3"
+                    >
+                      <span className="font-mono-tabular text-xs font-semibold text-[#D97757] mt-0.5 shrink-0">
+                        0{index + 1}.
+                      </span>
+                      <span className="text-sm text-[#3D2E28] leading-relaxed">{step}</span>
+                    </li>
+                  ))}
+                </ol>
 
-              <div className="p-4 rounded-2xl bg-[#F9E2E2]/60 border border-[#EAC0C0] text-sm text-[#632222]">
-                <strong className="font-semibold">피해야 할 행동: </strong>
-                {result.avoidTip}
+                <div className="p-3.5 rounded-2xl bg-[#F9E2E2]/60 border border-[#EAC0C0] text-sm text-[#632222]">
+                  <strong className="font-semibold">주의할 점: </strong>
+                  {result.avoidTip}
+                </div>
               </div>
 
-              {/* Save to Diary & Share to Community Controls */}
+              {/* Save to Diary & Share to Community */}
               <div className="pt-4 border-t border-[#EADFD4] space-y-3">
                 <label
                   htmlFor="guardian-note-input"
                   className="block text-xs font-medium text-[#6E5C54]"
                 >
-                  일지 메모 또는 커뮤니티 한마디 (선택)
+                  보호자 관찰 메모 또는 커뮤니티 한마디 (선택)
                 </label>
                 <textarea
                   id="guardian-note-input"
@@ -857,7 +1091,7 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
                   maxLength={350}
                   value={guardianNote}
                   onChange={(e) => setGuardianNote(e.target.value)}
-                  placeholder="예: 저녁 밥 주기 10분 전에 부엌 앞에서 이렇게 울었어요."
+                  placeholder="예: 밥그릇 앞에서 짧게 반복해서 울고, 꼬리를 위로 세우고 있었어요."
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
                 />
 
@@ -903,6 +1137,10 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
               </div>
             </div>
           </div>
+
+          <p className="text-xs text-[#8B766C] pt-4 border-t border-[#EADFD4]">
+            안내: 본 결과는 실측 음향 특징과 기준 패턴 대조를 바탕으로 한 참고 해석이며, 고양이의 감정을 확정하지 않습니다. 지속적인 이상 울음이나 식욕·배변 변화가 동반되면 수의사 상담을 권장합니다.
+          </p>
         </section>
       )}
 
@@ -910,99 +1148,50 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       <section className="bg-white border border-[#EADFD4] rounded-3xl p-6 sm:p-8 space-y-6">
         <div className="pb-4 border-b border-[#EADFD4]">
           <h2 className="text-lg font-semibold text-[#3D2E28]">
-            야옹번역실 서비스 소개
+            야옹번역실 서비스 소개 및 해석 원칙
           </h2>
           <p className="text-sm text-[#6E5C54] mt-1 leading-relaxed">
-            야옹번역실은 반려묘의 울음소리를 음향 주파수와 발성 패턴으로 분석해 감정과 속마음을 번역하고, 집사가 바로 실천할 수 있는 돌봄 가이드와 기록 관리를 돕는 반려묘 소통 웹 앱입니다.
+            야옹번역실은 고양이의 말을 단순 문장으로 추측하지 않고, <strong className="font-medium text-[#3D2E28]">음향 분석 → 감정 신호 추정 → 상황 해석 → 보호자 조언</strong>의 4단계로 반려묘의 상태를 더 정확히 이해하도록 돕습니다.
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
             <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">01.</span>
-            <h3 className="text-sm font-semibold text-[#3D2E28]">소리 분석 · 감정 통역</h3>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">실측 음향 · 배경음 판별</h3>
             <p className="text-xs text-[#6E5C54] leading-relaxed">
-              실시간 마이크 녹음이나 오디오 파일을 올리면 주파수·억양을 분석해 고양이의 속마음과 행동 가이드를 알려줍니다.
+              사람 말소리 인식(STT)이 아닌 주파수, 반복 횟수, 음량·음높이 변화를 직접 측정해 고양이 소리와 주변 잡음을 구분합니다.
             </p>
           </div>
 
           <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
             <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">02.</span>
-            <h3 className="text-sm font-semibold text-[#3D2E28]">8종 울음소리 기준 DB</h3>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">근거 기반 종합 통역</h3>
             <p className="text-xs text-[#6E5C54] leading-relaxed">
-              반가운 트릴, 식사 요청, 불안·경계 등 대표 고양이 발성 8종의 주파수 대역과 의미를 비교하고 기준음을 들어볼 수 있습니다.
+              측정된 소리 특징, 추정 감정 신호의 확신도, 보호자가 추가로 확인해야 할 행동 포인트를 구분해 제공합니다.
             </p>
           </div>
 
           <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
             <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">03.</span>
-            <h3 className="text-sm font-semibold text-[#3D2E28]">감정 일지 · 빈도 알림</h3>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">고양이별 프로필 · 비교</h3>
             <p className="text-xs text-[#6E5C54] leading-relaxed">
-              분석 결과와 실제 녹음 소리를 날짜별로 기록해 다시 듣고, 시간대별 울음 빈도와 야간 이상 징후 알림 기준을 설정합니다.
+              여러 마리의 고양이 프로필을 등록하고, 각 고양이의 평소 울음소리와 최근 울음소리 변화를 장기적으로 비교할 수 있습니다.
             </p>
           </div>
 
           <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
             <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">04.</span>
-            <h3 className="text-sm font-semibold text-[#3D2E28]">집사 소리 공유 커뮤니티</h3>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">감정 일지 · 커뮤니티</h3>
             <p className="text-xs text-[#6E5C54] leading-relaxed">
-              우리 고양이의 녹음 소리와 에피소드를 다른 집사들과 공유하고, 공감과 댓글로 따뜻한 소통을 나눌 수 있습니다.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* How Analysis Works & Accuracy Guide */}
-      <section className="bg-white border border-[#EADFD4] rounded-3xl p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[#EADFD4]">
-          <div>
-            <h2 className="text-lg font-semibold text-[#3D2E28]">
-              고양이 소리 분석 원리 및 정확도 안내
-            </h2>
-            <p className="text-sm text-[#6E5C54] mt-1">
-              실측 음향 수치 추출, 발성 판별, 8종 기준 데이터베이스 대조를 순서대로 거쳐 감정을 해석합니다.
-            </p>
-          </div>
-          <span className="font-mono-tabular text-xs text-[#8B766C] whitespace-nowrap">
-            권장 녹음 길이 1–5초
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
-            <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">01.</span>
-            <h3 className="text-sm font-semibold text-[#3D2E28]">
-              음향 주파수 · 파형 측정
-            </h3>
-            <p className="text-xs text-[#6E5C54] leading-relaxed">
-              녹음된 소리를 16kHz 표준 음원으로 정리한 뒤, 주 주파수(Hz), 음높이 변화 폭, 발성 길이, 음량 에너지(RMS)와 16개 주파수 대역 분포를 직접 계산합니다.
-            </p>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
-            <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">02.</span>
-            <h3 className="text-sm font-semibold text-[#3D2E28]">
-              실제 고양이 발성 판별
-            </h3>
-            <p className="text-xs text-[#6E5C54] leading-relaxed">
-              오디오 파형과 실측 수치를 함께 확인해 실제 고양이 울음소리인지, 사람의 말소리나 생활 소음·무음인지를 먼저 구분하여 안내합니다.
-            </p>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
-            <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">03.</span>
-            <h3 className="text-sm font-semibold text-[#3D2E28]">
-              8종 데이터베이스 대조
-            </h3>
-            <p className="text-xs text-[#6E5C54] leading-relaxed">
-              실측된 음향 특징과 집사가 선택한 현재 상황(식사 전, 놀이 중, 새벽 등)을 8가지 대표 고양이 발성 기준과 비교해 맞춤 행동 가이드를 제공합니다.
+              실제 녹음 음성과 분석 기록을 즐겨찾기로 관리하고, 시간대별 빈도 통계를 확인하며 다른 집사와 소리를 나눕니다.
             </p>
           </div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#FCE8DB]/55 border border-[#F2C9B2] text-xs sm:text-sm text-[#5C3D2E] leading-relaxed">
-          <strong className="font-semibold text-[#3D2E28]">더 정확하게 측정하는 방법: </strong>
-          TV나 가전제품 소음이 적은 실내에서 고양이와 30–50cm 거리로 녹음할수록 주파수·억양 판별이 정확해집니다. 고양이마다 타고난 음역대가 다르므로 해석 결과는 일상 소통 참고용으로 활용해 주시고, 지속적인 이상 울음이 보일 경우 수의사 상담을 권장합니다.
+          <strong className="font-semibold text-[#3D2E28]">신뢰할 수 있는 측정 팁: </strong>
+          TV나 가전제품 소음이 적은 환경에서 고양이와 30–50cm 거리로 1–5초간 녹음할수록 정확도가 높아집니다. 음성이 모호하거나 배경 잡음이 큰 경우 억지로 감정을 단정하지 않고 추가 확인 필요로 안내합니다.
         </div>
       </section>
     </div>

@@ -96,11 +96,28 @@ interface AnalyzeRequestBody {
   mimeType?: unknown;
   catName?: unknown;
   contextTag?: unknown;
+  catProfile?: {
+    ageYears?: unknown;
+    gender?: unknown;
+    personality?: unknown;
+    vocalHabit?: unknown;
+    healthNotes?: unknown;
+  };
+  catBaseline?: {
+    logCount?: unknown;
+    avgDominantHz?: unknown;
+    avgDurationSec?: unknown;
+    topEmotionLabel?: unknown;
+  };
   acoustics?: {
     dominantHz?: unknown;
     pitchVariance?: unknown;
     durationSec?: unknown;
     rmsEnergy?: unknown;
+    repetitionCount?: unknown;
+    averageIntervalSec?: unknown;
+    pitchContour?: unknown;
+    volumeTrend?: unknown;
   };
 }
 
@@ -158,10 +175,46 @@ async function startServer() {
       const pitchVariance = Number(body.acoustics?.pitchVariance) || 45;
       const durationSec = Number(body.acoustics?.durationSec) || 1.2;
       const rmsEnergy = Number(body.acoustics?.rmsEnergy) || 0.25;
+      const repetitionCount = Math.max(1, Math.round(Number(body.acoustics?.repetitionCount) || 1));
+      const averageIntervalSec = Number(body.acoustics?.averageIntervalSec) || 0;
+      const pitchContour =
+        typeof body.acoustics?.pitchContour === 'string' && body.acoustics.pitchContour
+          ? body.acoustics.pitchContour.slice(0, 40)
+          : '일정한 톤';
+      const volumeTrend =
+        typeof body.acoustics?.volumeTrend === 'string' && body.acoustics.volumeTrend
+          ? body.acoustics.volumeTrend.slice(0, 40)
+          : '비교적 일정함';
+
+      const profileSummary = body.catProfile
+        ? `나이 ${Number(body.catProfile.ageYears ?? 0)}세, 성별 ${
+            body.catProfile.gender === 'male'
+              ? '수컷'
+              : body.catProfile.gender === 'female'
+                ? '암컷'
+                : '미상'
+          }, 평소 성격: ${String(body.catProfile.personality || '기록 없음').slice(0, 60)}, 울음 습관: ${String(
+            body.catProfile.vocalHabit || '기록 없음'
+          ).slice(0, 60)}${
+            body.catProfile.healthNotes
+              ? `, 특이사항: ${String(body.catProfile.healthNotes).slice(0, 120)}`
+              : ''
+          }`
+        : '등록된 개별 프로필 없음';
+
+      const baselineCount = Number(body.catBaseline?.logCount) || 0;
+      const baselineSummary =
+        baselineCount >= 2
+          ? `보호자 저장 기록 ${baselineCount}건 기준 평균 주 주파수 ${Math.round(
+              Number(body.catBaseline?.avgDominantHz) || 480
+            )} Hz, 평균 길이 ${Number(body.catBaseline?.avgDurationSec || 1.2).toFixed(
+              1
+            )}초, 주된 감정: ${String(body.catBaseline?.topEmotionLabel || '기록 분석 중').slice(0, 40)}`
+          : '비교할 과거 기록이 아직 충분하지 않음 (단일 녹음 기준 해석)';
 
       const ai = getGeminiClient();
 
-      // Stage 1: Inspect audio clip using dedicated audio model (gemini-3.5-transcribe)
+      // Stage 1: Acoustic event & interference screening (NOT speech-to-cat translation)
       let audioObservation = '';
       try {
         const transcribePromise = ai.models.generateContent({
@@ -175,7 +228,7 @@ async function startServer() {
                 },
               },
               {
-                text: 'Transcribe any speech or describe the non-speech sounds/animal vocalizations heard in this audio clip briefly in Korean.',
+                text: 'Do NOT translate animal sounds into human words. Briefly report in Korean only: (1) whether a cat vocalization is clearly audible, (2) whether human speech, TV/music, background noise, or silence dominates, and (3) simple acoustic tone quality.',
               },
             ],
           },
@@ -197,33 +250,40 @@ async function startServer() {
         ) {
           throw audioErr;
         }
-        console.warn('Audio transcribe step fallback:', errMsg);
+        console.warn('Audio screen step fallback:', errMsg);
       }
 
-      // Stage 2: Compare acoustic DSP features + audio observation against Cat Vocalization Database
+      // Stage 2: Grounded Acoustic Analysis -> Emotion Estimation -> Situation Interpretation -> Guardian Advice
       const promptText = `당신은 반려묘 음향학 및 행동학 전문가입니다.
-Web Audio DSP로 추출한 실측 음향 수치, 오디오 감지 내용, 그리고 아래 [고양이 울음소리 데이터베이스]를 비교 분석하여 고양이의 감정을 해석해 주세요.
+반드시 [고양이 소리 → 실측 음향 분석 → 감정 신호 추정 → 상황 해석 → 보호자 확인 및 조언] 순서의 신뢰 기반 분석 원칙을 따르세요.
+과장된 1인칭 창작이나 근거 없는 단정을 피하고, 음향 특징에서 알 수 있는 것과 보호자가 추가로 확인해야 할 것을 명확히 구분하세요.
 
-[고양이 정보]
+[반려묘 및 상황 정보]
 - 이름: ${catName}
 - 녹음 상황 태그: ${contextTag}
+- 개별 프로필: ${profileSummary}
+- 평소 기록 기준: ${baselineSummary}
 
-[실측 음향 특징 (DSP 추출값)]
+[실측 음향 특징 (Web Audio DSP 추출값)]
 - 주 주파수 (Dominant Pitch): ${Math.round(dominantHz)} Hz
-- 음높이 변동성 (Pitch Variance): ${Math.round(pitchVariance)} Hz
-- 발성 길이 (Duration): ${durationSec.toFixed(2)} 초
-- 평균 음량 에너지 (RMS): ${rmsEnergy.toFixed(3)}
-- 오디오 모델 청취 결과: ${audioObservation || '비언어적 고양이 발성/음향 파형 (DSP 추출값 기반 대조)'}
+- 음높이 변동성 (Pitch Variance): ${Math.round(pitchVariance)} Hz (${pitchContour})
+- 전체 발성 길이 (Duration): ${durationSec.toFixed(2)} 초
+- 반복 횟수 (Vocal Bursts): ${repetitionCount} 회
+- 평균 울음 간격: ${repetitionCount > 1 ? `${averageIntervalSec.toFixed(2)} 초` : '단일 발성'}
+- 음량 변화 흐름: ${volumeTrend} (RMS 에너지 ${rmsEnergy.toFixed(3)})
+- 소리 유형·잡음 판별 결과: ${audioObservation || '비언어적 발성 파형 (DSP 실측값 기반 비교)'}
 
-[고양이 울음소리 데이터베이스 (8종 기준 패턴)]
+[고양이 울음소리 기준 데이터베이스 (8종)]
 ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
 
 지침:
-1. 실측 주파수(${Math.round(dominantHz)} Hz), 지속 시간(${durationSec.toFixed(2)}초), 에너지(${rmsEnergy.toFixed(3)}) 및 청취 결과를 바탕으로 데이터베이스 8종 중 가장 일치하는 패턴 ID(matchedPatternId)를 1개 고르고, 유사도 순 상위 3개(secondaryPatterns)를 제시하세요.
-2. 오디오 청취 결과에서 명확히 사람의 말소리나 무음(RMS < 0.005)으로 판명되면 isCatSound를 false로 설정하고 솔직하게 안내하세요. 그 외 고양이 발성 또는 합성 테스트음이면 isCatSound를 true로 설정하세요.
-3. 고양이의 입장에서 집사에게 전하는 따뜻한 1인칭 속마음 번역(translation)을 작성하세요.
-4. 집사가 바로 실천할 수 있는 구체적인 행동 가이드 3가지(actionGuide)와 피해야 할 행동 1가지(avoidTip)를 작성하세요.
-5. 모든 텍스트는 자연스럽고 다정한 한국어로 작성하세요.`;
+1. 실측 주파수, 반복 횟수, 음높이/음량 변화, 간격을 기준으로 가장 근접한 기준 패턴 ID(matchedPatternId) 1개와 유사도 상위 3개(secondaryPatterns)를 고르세요.
+2. 소리 유형 판별에서 사람의 말소리, TV/배경 소음 위주이거나 무음(RMS < 0.005)이면 isCatSound를 false로 설정하고, 감정 신호는 '추가 확인 필요' 또는 '뚜렷한 근거 없음'으로 솔직하게 표기하세요. 실제 고양이 울음 또는 테스트용 합성음이면 isCatSound를 true로 설정하세요.
+3. headlineMessage는 핵심 추정 신호를 한 줄로 요약하세요 (예: "관심을 가져주세요!", "식사나 간식을 요청하는 신호일 가능성", "주변 변화로 긴장했을 수 있어요").
+4. situationInterpretation은 "실측 특징 → 추정 의미 → 어떤 상황일 가능성" 형태로 1~2문장으로 설명하세요 (예: "짧고 반복적인 울음소리가 나타납니다. 보호자를 향해 울고 있다면 먹이나 관심을 요구하는 행동일 가능성이 있습니다.").
+5. emotionSignals는 반드시 3개 항목으로 작성하며, 각 항목의 level은 '높음', '보통', '추가 확인 필요', '뚜렷한 근거 없음' 중 하나만 사용하세요 (예: 관심 요구 가능성: 높음, 불안 신호: 추가 확인 필요, 경계 신호: 뚜렷한 근거 없음).
+6. guardianChecks는 음향만으로 확정할 수 없으므로 보호자가 눈으로 확인해야 할 사항 2~3가지를 질문/체크 형태로 작성하세요.
+7. translation은 일지/공유 카드용 한 줄 요약 메시지로 작성하고, actionGuide(구체적 조언 3가지)와 avoidTip(피해야 할 행동 1가지)을 자연스러운 한국어로 작성하세요.`;
 
       const schemaConfig = {
         responseMimeType: 'application/json',
@@ -252,6 +312,26 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
                 required: ['patternId', 'patternName', 'similarity'],
               },
             },
+            headlineMessage: { type: Type.STRING },
+            situationInterpretation: { type: Type.STRING },
+            emotionSignals: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  label: { type: Type.STRING },
+                  level: {
+                    type: Type.STRING,
+                    enum: ['높음', '보통', '추가 확인 필요', '뚜렷한 근거 없음'],
+                  },
+                },
+                required: ['label', 'level'],
+              },
+            },
+            guardianChecks: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
             translation: { type: Type.STRING },
             acousticComparison: { type: Type.STRING },
             actionGuide: {
@@ -269,6 +349,10 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
             'matchedPatternName',
             'similarityScore',
             'secondaryPatterns',
+            'headlineMessage',
+            'situationInterpretation',
+            'emotionSignals',
+            'guardianChecks',
             'translation',
             'acousticComparison',
             'actionGuide',
@@ -342,20 +426,57 @@ ${JSON.stringify(VOCAL_DB_SUMMARY, null, 2)}
         : 'food_solicitation';
       const dbEntry = VOCAL_DB_SUMMARY.find((item) => item.id === safePatternId) || VOCAL_DB_SUMMARY[1];
 
+      const VALID_SIGNAL_LEVELS = new Set(['높음', '보통', '추가 확인 필요', '뚜렷한 근거 없음']);
+      const normalizedSignals = Array.isArray(parsed.emotionSignals)
+        ? parsed.emotionSignals
+            .slice(0, 3)
+            .map((item: unknown) => {
+              const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+              const lvl = String(obj.level || '추가 확인 필요');
+              return {
+                label: String(obj.label || '감정 신호').slice(0, 40),
+                level: VALID_SIGNAL_LEVELS.has(lvl) ? lvl : '추가 확인 필요',
+              };
+            })
+        : [
+            { label: '관심·요구 가능성', level: '보통' },
+            { label: '불안 신호', level: '추가 확인 필요' },
+            { label: '경계 신호', level: '뚜렷한 근거 없음' },
+          ];
+
+      const normalizedChecks =
+        Array.isArray(parsed.guardianChecks) && parsed.guardianChecks.length > 0
+          ? parsed.guardianChecks.slice(0, 4).map((c: unknown) => String(c).slice(0, 160))
+          : [
+              '고양이가 밥그릇, 문, 또는 보호자 중 어디를 바라보고 있는지 확인해 보세요.',
+              '꼬리 위치와 귀 방향 등 평소와 다른 행동이 동반되는지 함께 살펴보세요.',
+            ];
+
       return res.json({
         isCatSound: parsed.isCatSound !== undefined ? Boolean(parsed.isCatSound) : true,
         detectedSoundDescription: String(parsed.detectedSoundDescription || '').slice(0, 200),
         emotionKey: parsed.emotionKey || dbEntry.emotionKey,
-        emotionLabel: String(parsed.emotionLabel || '감정 분석 완료').slice(0, 40),
+        emotionLabel: String(parsed.emotionLabel || '감정 추정 완료').slice(0, 40),
         matchedPatternId: safePatternId,
         matchedPatternName: String(parsed.matchedPatternName || dbEntry.name).slice(0, 80),
-        similarityScore: Math.min(100, Math.max(0, Math.round(Number(parsed.similarityScore) || 78))),
+        similarityScore: Math.min(100, Math.max(0, Math.round(Number(parsed.similarityScore) || 75))),
         secondaryPatterns: Array.isArray(parsed.secondaryPatterns) ? parsed.secondaryPatterns.slice(0, 3) : [],
-        translation: String(parsed.translation || '집사야, 내 목소리에 귀 기울여 줘서 고마워요!').slice(0, 300),
+        headlineMessage: String(
+          parsed.headlineMessage || parsed.translation || '보호자의 관심을 바라는 신호일 가능성이 있습니다.'
+        ).slice(0, 140),
+        situationInterpretation: String(
+          parsed.situationInterpretation ||
+            `${pitchContour}의 발성이 감지되었으며, 현재 상황(${contextTag})을 함께 고려해 상태를 살펴볼 필요가 있습니다.`
+        ).slice(0, 400),
+        emotionSignals: normalizedSignals,
+        guardianChecks: normalizedChecks,
+        translation: String(
+          parsed.translation || parsed.headlineMessage || '보호자의 반응을 기다리는 울음소리로 추정됩니다.'
+        ).slice(0, 300),
         acousticComparison: String(parsed.acousticComparison || '').slice(0, 320),
         actionGuide: Array.isArray(parsed.actionGuide) && parsed.actionGuide.length > 0
           ? parsed.actionGuide.slice(0, 4).map((step: unknown) => String(step).slice(0, 160))
-          : ['고양이와 눈을 부드럽게 맞추며 천천히 말을 걸어주세요.'],
+          : ['주변 환경을 먼저 살핀 뒤 고양이의 시선 방향을 확인해 주세요.'],
         avoidTip: String(parsed.avoidTip || '갑작스러운 큰 소리나 급한 움직임은 피해주세요.').slice(0, 200),
       });
     } catch (error) {

@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bell, Check, AlertTriangle, Moon, LogIn } from 'lucide-react';
-import type { AlertSettings, EmotionKey, SoundLogItem } from '../types';
+import type { AlertSettings, CatProfile, EmotionKey, SoundLogItem } from '../types';
 import { EMOTION_STYLES } from '../data/catVocalDatabase';
 
 interface AlertsAndFrequencyViewProps {
   logs: SoundLogItem[];
+  cats: CatProfile[];
   settings: AlertSettings;
   isSignedIn: boolean;
   onRequestSignIn: () => void;
@@ -20,14 +21,23 @@ function isHourInNightWindow(hour: number, startHour: number, endHour: number): 
   return hour >= startHour || hour < endHour;
 }
 
+function getTimeBucketLabel(hour: number): string {
+  if (hour >= 6 && hour < 12) return '오전 (06–12시)';
+  if (hour >= 12 && hour < 18) return '오후 (12–18시)';
+  if (hour >= 18 && hour < 23) return '저녁 (18–23시)';
+  return '심야·새벽 (23–06시)';
+}
+
 export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
   logs,
+  cats,
   settings,
   isSignedIn,
   onRequestSignIn,
   onSaveSettings,
   onGoToStudio,
 }) => {
+  const [catFilter, setCatFilter] = useState<string>('all');
   const [dailyThreshold, setDailyThreshold] = useState(settings.dailyThreshold);
   const [anxietyBurstThreshold, setAnxietyBurstThreshold] = useState(
     settings.anxietyBurstThreshold
@@ -52,6 +62,19 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
     setBrowserNotifyEnabled(settings.browserNotifyEnabled);
   }, [settings]);
 
+  const catOptions = useMemo(() => {
+    const names = new Set<string>(cats.map((c) => c.name));
+    for (const log of logs) {
+      if (log.catName) names.add(log.catName);
+    }
+    return Array.from(names);
+  }, [cats, logs]);
+
+  const scopedLogs = useMemo(() => {
+    if (catFilter === 'all') return logs;
+    return logs.filter((l) => l.catName === catFilter);
+  }, [logs, catFilter]);
+
   // 7-day daily frequency breakdown
   const dailySeries = useMemo(() => {
     const days: { key: string; label: string; count: number; anxietyCount: number }[] = [];
@@ -65,7 +88,7 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
       days.push({ key, label, count: 0, anxietyCount: 0 });
     }
 
-    for (const log of logs) {
+    for (const log of scopedLogs) {
       const d = new Date(log.createdAtMs);
       const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
       const bucket = days.find((item) => item.key === key);
@@ -77,7 +100,7 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
       }
     }
     return days;
-  }, [logs]);
+  }, [scopedLogs]);
 
   // 24-hour distribution
   const hourlySeries = useMemo(() => {
@@ -87,12 +110,12 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
       isNight:
         nightAlertEnabled && isHourInNightWindow(h, nightStartHour, nightEndHour),
     }));
-    for (const log of logs) {
+    for (const log of scopedLogs) {
       const h = Math.min(23, Math.max(0, log.recordedHour));
       hours[h].count += 1;
     }
     return hours;
-  }, [logs, nightAlertEnabled, nightStartHour, nightEndHour]);
+  }, [scopedLogs, nightAlertEnabled, nightStartHour, nightEndHour]);
 
   // Emotion distribution
   const emotionBreakdown = useMemo(() => {
@@ -105,38 +128,100 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
       anxiety: 0,
       distress: 0,
     };
-    for (const log of logs) {
+    for (const log of scopedLogs) {
       if (counts[log.emotionKey] !== undefined) {
         counts[log.emotionKey] += 1;
       }
     }
-    const total = Math.max(1, logs.length);
+    const total = Math.max(1, scopedLogs.length);
     return (Object.keys(counts) as EmotionKey[]).map((key) => ({
       key,
       label: EMOTION_STYLES[key].label,
       count: counts[key],
-      pct: logs.length === 0 ? 0 : Math.round((counts[key] / total) * 100),
+      pct: scopedLogs.length === 0 ? 0 : Math.round((counts[key] / total) * 100),
       accentHex: EMOTION_STYLES[key].accentHex,
-      pastelBg: EMOTION_STYLES[key].pastelBg,
     }));
-  }, [logs]);
+  }, [scopedLogs]);
+
+  // Most frequent vocal pattern
+  const topPatternSummary = useMemo(() => {
+    if (scopedLogs.length === 0) return null;
+    const map = new Map<string, number>();
+    for (const l of scopedLogs) {
+      map.set(l.matchedPatternName, (map.get(l.matchedPatternName) || 0) + 1);
+    }
+    let bestName = '';
+    let bestCount = 0;
+    for (const [name, count] of map.entries()) {
+      if (count > bestCount) {
+        bestCount = count;
+        bestName = name;
+      }
+    }
+    return { name: bestName, count: bestCount };
+  }, [scopedLogs]);
+
+  // Baseline (older logs) vs Recent (latest up to 5 logs) comparison
+  const baselineVsRecent = useMemo(() => {
+    if (scopedLogs.length < 4) {
+      return { ready: false as const, count: scopedLogs.length };
+    }
+    const recentSlice = scopedLogs.slice(0, Math.min(5, Math.floor(scopedLogs.length / 2)));
+    const baselineSlice = scopedLogs.slice(recentSlice.length);
+
+    const avg = (arr: number[]) => arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+    const recentAvgHz = Math.round(avg(recentSlice.map((l) => l.dominantHz)));
+    const baseAvgHz = Math.round(avg(baselineSlice.map((l) => l.dominantHz)));
+    const recentAvgDur = Number(avg(recentSlice.map((l) => l.durationSec)).toFixed(2));
+    const baseAvgDur = Number(avg(baselineSlice.map((l) => l.durationSec)).toFixed(2));
+
+    return {
+      ready: true as const,
+      recentCount: recentSlice.length,
+      baseCount: baselineSlice.length,
+      recentAvgHz,
+      baseAvgHz,
+      hzDiff: recentAvgHz - baseAvgHz,
+      recentAvgDur,
+      baseAvgDur,
+      durDiff: Number((recentAvgDur - baseAvgDur).toFixed(2)),
+    };
+  }, [scopedLogs]);
+
+  // Recurring behavioral pattern summary (TimeWindow + Context + Emotion)
+  const recurringPatterns = useMemo(() => {
+    const comboCounts = new Map<string, { label: string; count: number }>();
+    for (const l of scopedLogs) {
+      const timeSlot = getTimeBucketLabel(l.recordedHour);
+      const label = `${timeSlot} · ${l.contextTag} · ${l.emotionLabel}`;
+      const existing = comboCounts.get(label);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        comboCounts.set(label, { label, count: 1 });
+      }
+    }
+    return Array.from(comboCounts.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 3);
+  }, [scopedLogs]);
 
   const todayCount = dailySeries[dailySeries.length - 1]?.count ?? 0;
   const last24hAnxietyCount = useMemo(() => {
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-    return logs.filter(
+    return scopedLogs.filter(
       (l) =>
         l.createdAtMs >= cutoff &&
         (l.emotionKey === 'anxiety' || l.emotionKey === 'distress')
     ).length;
-  }, [logs]);
+  }, [scopedLogs]);
 
   const nightCount = useMemo(() => {
     if (!nightAlertEnabled) return 0;
-    return logs.filter((l) =>
+    return scopedLogs.filter((l) =>
       isHourInNightWindow(l.recordedHour, nightStartHour, nightEndHour)
     ).length;
-  }, [logs, nightAlertEnabled, nightStartHour, nightEndHour]);
+  }, [scopedLogs, nightAlertEnabled, nightStartHour, nightEndHour]);
 
   const activeAlerts = useMemo(() => {
     const list: string[] = [];
@@ -242,22 +327,40 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#EADFD4]">
         <div>
           <h1 className="text-2xl sm:text-3xl font-semibold text-[#3D2E28]">
-            울음소리 빈도 시각화 및 알림 설정
+            울음소리 빈도 통계 및 알림 설정
           </h1>
           <p className="text-sm text-[#6E5C54] mt-1.5">
-            알림 기준선과 야간 집중 시간대를 설정하고 고양이의 울음 패턴 변화를 그래프로 살펴보세요.
+            고양이별 평소 울음과 최근 울음 변화를 비교하고 시간대별 반복 패턴과 알림 기준을 확인하세요.
           </p>
         </div>
-        {!isSignedIn && (
-          <button
-            type="button"
-            onClick={onRequestSignIn}
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-xs font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-          >
-            <LogIn className="w-4 h-4" />
-            로그인하여 내 기록 연동하기
-          </button>
-        )}
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {catOptions.length > 0 && (
+            <select
+              value={catFilter}
+              onChange={(e) => setCatFilter(e.target.value)}
+              aria-label="고양이별 통계 선택"
+              className="h-11 px-3.5 rounded-xl bg-white border border-[#EADFD4] text-xs font-medium text-[#3D2E28]"
+            >
+              <option value="all">전체 고양이 통계</option>
+              {catOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name} 통계
+                </option>
+              ))}
+            </select>
+          )}
+          {!isSignedIn && (
+            <button
+              type="button"
+              onClick={onRequestSignIn}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-xs font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+            >
+              <LogIn className="w-4 h-4" />
+              로그인하여 내 기록 연동하기
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Active Threshold Alerts */}
@@ -287,10 +390,15 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
           </p>
         </div>
         <div className="bg-white border border-[#EADFD4] rounded-2xl p-5">
-          <p className="text-xs text-[#6E5C54]">일일 알림 기준선</p>
-          <p className="text-2xl font-semibold font-mono-tabular text-[#D97757] mt-1">
-            {dailyThreshold}회
+          <p className="text-xs text-[#6E5C54]">가장 많은 울음 유형</p>
+          <p className="text-base font-semibold text-[#D97757] mt-1.5 truncate">
+            {topPatternSummary ? `${topPatternSummary.name}` : '기록 부족'}
           </p>
+          {topPatternSummary && (
+            <p className="text-xs font-mono-tabular text-[#6E5C54] mt-0.5">
+              총 {topPatternSummary.count}회 감지
+            </p>
+          )}
         </div>
         <div className="bg-white border border-[#EADFD4] rounded-2xl p-5">
           <p className="text-xs text-[#6E5C54]">24시간 내 불안·불편</p>
@@ -303,6 +411,88 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
           <p className="text-2xl font-semibold font-mono-tabular text-[#4C7A94] mt-1">
             {nightAlertEnabled ? `${nightCount}회` : '꺼짐'}
           </p>
+        </div>
+      </div>
+
+      {/* Baseline vs Recent Comparison & Recurring Pattern Analysis */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-6 bg-white border border-[#EADFD4] rounded-3xl p-6 space-y-4">
+          <div>
+            <h2 className="text-base font-semibold text-[#3D2E28]">
+              평소 울음소리와 최근 울음소리 비교
+            </h2>
+            <p className="text-xs text-[#6E5C54] mt-0.5">
+              일지에 누적 저장된 기록을 바탕으로 평소 평균과 최근 경향을 비교합니다.
+            </p>
+          </div>
+
+          {!baselineVsRecent.ready ? (
+            <div className="p-4 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#6E5C54]">
+              현재 {baselineVsRecent.count}건의 기록이 있습니다. 평소 울음과 최근 변화를 비교하려면 최소 4건 이상의 기록이 필요합니다.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-4 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-1">
+                <span className="text-xs text-[#6E5C54]">평균 주 주파수 변화</span>
+                <p className="text-lg font-semibold font-mono-tabular text-[#3D2E28]">
+                  {baselineVsRecent.recentAvgHz} Hz{' '}
+                  <span className="text-xs font-normal text-[#D97757]">
+                    ({baselineVsRecent.hzDiff >= 0 ? `+${baselineVsRecent.hzDiff}` : baselineVsRecent.hzDiff} Hz)
+                  </span>
+                </p>
+                <p className="text-xs text-[#8B766C]">
+                  이전 {baselineVsRecent.baseCount}건 평균 {baselineVsRecent.baseAvgHz} Hz 대비
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-1">
+                <span className="text-xs text-[#6E5C54]">평균 울음 길이 변화</span>
+                <p className="text-lg font-semibold font-mono-tabular text-[#3D2E28]">
+                  {baselineVsRecent.recentAvgDur}초{' '}
+                  <span className="text-xs font-normal text-[#D97757]">
+                    ({baselineVsRecent.durDiff >= 0 ? `+${baselineVsRecent.durDiff}` : baselineVsRecent.durDiff}초)
+                  </span>
+                </p>
+                <p className="text-xs text-[#8B766C]">
+                  이전 평균 {baselineVsRecent.baseAvgDur}초 대비
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-6 bg-white border border-[#EADFD4] rounded-3xl p-6 space-y-4">
+          <div>
+            <h2 className="text-base font-semibold text-[#3D2E28]">
+              반복적인 행동 · 상황 패턴 분석
+            </h2>
+            <p className="text-xs text-[#6E5C54] mt-0.5">
+              시간대, 상황 태그, 추정 감정이 함께 반복된 주요 패턴입니다.
+            </p>
+          </div>
+
+          {recurringPatterns.length === 0 ? (
+            <div className="p-4 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#6E5C54]">
+              아직 누적된 기록이 없어 반복 패턴을 계산할 수 없습니다.
+            </div>
+          ) : (
+            <ul className="space-y-2.5">
+              {recurringPatterns.map((item, idx) => (
+                <li
+                  key={item.label}
+                  className="p-3.5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] flex items-center justify-between gap-3 text-xs sm:text-sm"
+                >
+                  <span className="text-[#3D2E28]">
+                    <strong className="font-mono-tabular text-[#D97757] mr-2">0{idx + 1}.</strong>
+                    {item.label}
+                  </span>
+                  <span className="font-mono-tabular text-xs font-semibold text-[#6E5C54] shrink-0">
+                    {item.count}회
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
 
@@ -319,7 +509,7 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
                 점선은 일일 경고 기준({dailyThreshold}회)이며, 기준을 넘은 날은 코랄색으로 강조됩니다.
               </p>
             </div>
-            {logs.length === 0 && (
+            {scopedLogs.length === 0 && (
               <button
                 type="button"
                 onClick={onGoToStudio}
@@ -337,7 +527,6 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
               role="img"
               aria-label="최근 7일 고양이 울음소리 빈도 막대 그래프"
             >
-              {/* Horizontal Grid Lines */}
               {[0, 0.25, 0.5, 0.75, 1].map((ratio, idx) => {
                 const y = 180 - ratio * 150;
                 const val = Math.round(maxDailyChart * ratio);
@@ -364,7 +553,6 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
                 );
               })}
 
-              {/* Threshold Dashed Line */}
               {(() => {
                 const thresholdY = 180 - (dailyThreshold / maxDailyChart) * 150;
                 return (
@@ -390,7 +578,6 @@ export const AlertsAndFrequencyView: React.FC<AlertsAndFrequencyViewProps> = ({
                 );
               })()}
 
-              {/* 7 Daily Bars */}
               {dailySeries.map((day, idx) => {
                 const slotW = (544 - 48) / 7;
                 const barW = 34;

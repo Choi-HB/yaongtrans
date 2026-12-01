@@ -42,7 +42,10 @@ import type {
   AlertSettings,
   AnalysisResult,
   AppTab,
+  CatProfile,
   CommunityPostItem,
+  EmotionSignalItem,
+  EmotionSignalLevel,
   SoundLogItem,
   UserProfile,
   VocalPattern,
@@ -53,6 +56,7 @@ import { VocalDatabaseView } from './components/VocalDatabaseView';
 import { SoundJournalView } from './components/SoundJournalView';
 import { AlertsAndFrequencyView } from './components/AlertsAndFrequencyView';
 import { CommunityView } from './components/CommunityView';
+import { CatProfileModal } from './components/CatProfileModal';
 
 const DEFAULT_ALERT_SETTINGS: Omit<AlertSettings, 'userId' | 'updatedAt'> = {
   dailyThreshold: 8,
@@ -72,11 +76,47 @@ function makeSafeId(prefix: string): string {
 }
 
 const AUDIO_DATA_URL_REGEX = /^data:audio\/[a-zA-Z0-9.+\-]+;base64,[A-Za-z0-9+/=]+$/;
+const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+const VALID_SIGNAL_LEVELS = new Set<EmotionSignalLevel>([
+  '높음',
+  '보통',
+  '추가 확인 필요',
+  '뚜렷한 근거 없음',
+]);
 
 function sanitizeAudioDataUrl(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   if (value.length === 0 || value.length > 280000) return undefined;
   return AUDIO_DATA_URL_REGEX.test(value) ? value : undefined;
+}
+
+function sanitizeFirestoreId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  return SAFE_ID_REGEX.test(value) ? value : undefined;
+}
+
+function sanitizeEmotionSignals(value: unknown): EmotionSignalItem[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items: EmotionSignalItem[] = [];
+  for (const raw of value.slice(0, 3)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const label = String((raw as { label?: unknown }).label || '').trim().slice(0, 40);
+    const level = (raw as { level?: unknown }).level;
+    if (!label || typeof level !== 'string' || !VALID_SIGNAL_LEVELS.has(level as EmotionSignalLevel)) {
+      continue;
+    }
+    items.push({ label, level: level as EmotionSignalLevel });
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+function sanitizeGuardianChecks(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items = value
+    .map((v) => String(v || '').trim().slice(0, 160))
+    .filter(Boolean)
+    .slice(0, 4);
+  return items.length > 0 ? items : undefined;
 }
 
 const NAV_ITEMS: { key: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -92,6 +132,10 @@ function MainApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  const [cats, setCats] = useState<CatProfile[]>([]);
+  const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
+  const [showCatModal, setShowCatModal] = useState(false);
 
   const [logs, setLogs] = useState<SoundLogItem[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
@@ -132,6 +176,9 @@ function MainApp() {
 
       if (!nextUser) {
         setProfile(null);
+        setCats([]);
+        setSelectedCatId(null);
+        setShowCatModal(false);
         setLogs([]);
         setCommunityPosts([]);
         setLikedPostIds(new Set());
@@ -177,6 +224,50 @@ function MainApp() {
   useEffect(() => {
     if (!authReady || !user) return;
 
+    const catsPath = `users/${user.uid}/cats`;
+    const catsQuery = query(
+      collection(db, catsPath),
+      where('userId', '==', user.uid)
+    );
+
+    const unsubCats = onSnapshot(
+      catsQuery,
+      (snapshot) => {
+        const nextCats: CatProfile[] = snapshot.docs
+          .map((d) => {
+            const data = d.data();
+            const createdAtMs =
+              data.createdAt && typeof data.createdAt.toMillis === 'function'
+                ? data.createdAt.toMillis()
+                : Date.now();
+            return {
+              id: d.id,
+              userId: String(data.userId || user.uid),
+              name: String(data.name || '고양이'),
+              ageYears: Number(data.ageYears ?? 2),
+              gender:
+                data.gender === 'male' || data.gender === 'female'
+                  ? (data.gender as 'male' | 'female')
+                  : ('unknown' as const),
+              personality: String(data.personality || ''),
+              vocalHabit: String(data.vocalHabit || ''),
+              healthNotes: String(data.healthNotes || ''),
+              createdAtMs,
+            };
+          })
+          .sort((a, b) => a.createdAtMs - b.createdAtMs);
+
+        setCats(nextCats);
+        setSelectedCatId((curr) => {
+          if (curr && nextCats.some((c) => c.id === curr)) return curr;
+          return nextCats[0]?.id || null;
+        });
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, catsPath);
+      }
+    );
+
     setLogsLoading(true);
     const logsPath = `users/${user.uid}/soundLogs`;
     const logsQuery = query(
@@ -198,6 +289,7 @@ function MainApp() {
           return {
             id: d.id,
             userId: String(data.userId || user.uid),
+            catId: sanitizeFirestoreId(data.catId),
             catName: String(data.catName || '모찌'),
             emotionKey: data.emotionKey || 'affection',
             emotionLabel: String(data.emotionLabel || '애정 · 기쁨'),
@@ -212,9 +304,24 @@ function MainApp() {
             contextTag: String(data.contextTag || '일상'),
             guardianNote: String(data.guardianNote || ''),
             guideCompleted: Boolean(data.guideCompleted),
+            isFavorite: Boolean(data.isFavorite),
             isShared: Boolean(data.isShared),
             recordedHour: Number(data.recordedHour ?? 12),
             audioDataUrl: sanitizeAudioDataUrl(data.audioDataUrl),
+            repetitionCount:
+              typeof data.repetitionCount === 'number' ? data.repetitionCount : undefined,
+            averageIntervalSec:
+              typeof data.averageIntervalSec === 'number' ? data.averageIntervalSec : undefined,
+            pitchContour:
+              typeof data.pitchContour === 'string' ? data.pitchContour : undefined,
+            volumeTrend:
+              typeof data.volumeTrend === 'string' ? data.volumeTrend : undefined,
+            situationInterpretation:
+              typeof data.situationInterpretation === 'string'
+                ? data.situationInterpretation
+                : undefined,
+            emotionSignals: sanitizeEmotionSignals(data.emotionSignals),
+            guardianChecks: sanitizeGuardianChecks(data.guardianChecks),
             createdAtMs,
           };
         });
@@ -316,6 +423,7 @@ function MainApp() {
     );
 
     return () => {
+      unsubCats();
       unsubLogs();
       unsubAlerts();
       unsubPosts();
@@ -449,36 +557,132 @@ function MainApp() {
     }
   }
 
+  async function handleCreateCat(
+    data: Omit<CatProfile, 'id' | 'userId' | 'createdAtMs'>
+  ): Promise<string | undefined> {
+    if (!user) return undefined;
+    const catId = makeSafeId('cat');
+    const catPath = `users/${user.uid}/cats/${catId}`;
+    try {
+      await setDoc(doc(db, catPath), {
+        userId: user.uid,
+        name: (data.name.trim() || '야옹이').slice(0, 40),
+        ageYears: Math.min(35, Math.max(0, Math.round(Number(data.ageYears) || 0))),
+        gender: data.gender === 'male' || data.gender === 'female' ? data.gender : 'unknown',
+        personality: data.personality.trim().slice(0, 60),
+        vocalHabit: data.vocalHabit.trim().slice(0, 60),
+        healthNotes: data.healthNotes.trim().slice(0, 200),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setSelectedCatId(catId);
+      showToast(`${data.name} 프로필이 등록되었습니다.`);
+      return catId;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, catPath);
+      return undefined;
+    }
+  }
+
+  async function handleUpdateCat(
+    catId: string,
+    data: Omit<CatProfile, 'id' | 'userId' | 'createdAtMs'>
+  ) {
+    if (!user) return;
+    const safeCatId = sanitizeFirestoreId(catId);
+    if (!safeCatId) return;
+    const catPath = `users/${user.uid}/cats/${safeCatId}`;
+    try {
+      await updateDoc(doc(db, catPath), {
+        name: (data.name.trim() || '야옹이').slice(0, 40),
+        ageYears: Math.min(35, Math.max(0, Math.round(Number(data.ageYears) || 0))),
+        gender: data.gender === 'male' || data.gender === 'female' ? data.gender : 'unknown',
+        personality: data.personality.trim().slice(0, 60),
+        vocalHabit: data.vocalHabit.trim().slice(0, 60),
+        healthNotes: data.healthNotes.trim().slice(0, 200),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`${data.name} 프로필이 수정되었습니다.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, catPath);
+    }
+  }
+
+  async function handleDeleteCat(catId: string) {
+    if (!user) return;
+    const safeCatId = sanitizeFirestoreId(catId);
+    if (!safeCatId) return;
+    const catPath = `users/${user.uid}/cats/${safeCatId}`;
+    try {
+      await deleteDoc(doc(db, catPath));
+      if (selectedCatId === safeCatId) {
+        const remaining = cats.filter((c) => c.id !== safeCatId);
+        setSelectedCatId(remaining[0]?.id || null);
+      }
+      showToast('고양이 프로필이 삭제되었습니다.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, catPath);
+    }
+  }
+
   async function handleSaveToJournal(result: AnalysisResult, guardianNote: string) {
     if (!user) return;
     const logId = makeSafeId('log');
     const logPath = `users/${user.uid}/soundLogs/${logId}`;
     const safeActionGuide =
       result.actionGuide.length > 0
-        ? result.actionGuide.slice(0, 5).map((s) => s.slice(0, 160))
+        ? result.actionGuide.slice(0, 5).map((s) => s.trim().slice(0, 160)).filter(Boolean)
         : ['고양이를 부드럽게 쓰다듬어 주세요.'];
+    if (safeActionGuide.length === 0) {
+      safeActionGuide.push('주변 환경과 고양이의 행동을 함께 관찰해 주세요.');
+    }
 
     const safeAudioDataUrl = sanitizeAudioDataUrl(result.audioDataUrl);
+    const safeCatId = sanitizeFirestoreId(result.catId);
+    const safePatternId = sanitizeFirestoreId(result.matchedPatternId) || 'greeting_chirrup';
+    const safeSignals = sanitizeEmotionSignals(result.emotionSignals);
+    const safeChecks = sanitizeGuardianChecks(result.guardianChecks);
+    const safeTranslation =
+      (result.translation || result.headlineMessage || '고양이 울음 분석').trim().slice(0, 300) ||
+      '고양이 울음 분석';
 
     try {
       await setDoc(doc(db, logPath), {
         userId: user.uid,
-        catName: (result.catName || profile?.catName || '모찌').slice(0, 40),
+        ...(safeCatId ? { catId: safeCatId } : {}),
+        catName: (result.catName || profile?.catName || '모찌').trim().slice(0, 40) || '모찌',
         emotionKey: result.emotionKey,
-        emotionLabel: result.emotionLabel.slice(0, 40),
-        matchedPatternId: result.matchedPatternId.slice(0, 64),
-        matchedPatternName: result.matchedPatternName.slice(0, 80),
+        emotionLabel: (result.emotionLabel || '감정 추정').trim().slice(0, 40) || '감정 추정',
+        matchedPatternId: safePatternId.slice(0, 64),
+        matchedPatternName:
+          (result.matchedPatternName || '고양이 울음').trim().slice(0, 80) || '고양이 울음',
         confidence: Math.min(100, Math.max(0, Math.round(result.similarityScore))),
-        dominantHz: Math.min(8000, Math.max(20, Math.round(result.acoustics.dominantHz))),
+        dominantHz: Math.min(8000, Math.max(20, Math.round(result.acoustics.dominantHz || 480))),
         durationSec: Math.min(120, Math.max(0.1, Number(result.acoustics.durationSec) || 1)),
-        translation: result.translation.slice(0, 300),
+        translation: safeTranslation,
         actionGuide: safeActionGuide,
-        avoidTip: (result.avoidTip || '').slice(0, 200),
-        contextTag: (result.contextTag || '일상').slice(0, 40),
+        avoidTip: (result.avoidTip || '').trim().slice(0, 200),
+        contextTag: (result.contextTag || '일상').trim().slice(0, 40),
         guardianNote: guardianNote.trim().slice(0, 500),
         guideCompleted: false,
+        isFavorite: false,
         isShared: false,
         recordedHour: new Date().getHours(),
+        repetitionCount: Math.min(
+          50,
+          Math.max(1, Math.round(Number(result.acoustics.repetitionCount) || 1))
+        ),
+        averageIntervalSec: Math.min(
+          30,
+          Math.max(0, Number(result.acoustics.averageIntervalSec) || 0)
+        ),
+        pitchContour: (result.acoustics.pitchContour || '').trim().slice(0, 40),
+        volumeTrend: (result.acoustics.volumeTrend || '').trim().slice(0, 40),
+        ...(result.situationInterpretation
+          ? { situationInterpretation: result.situationInterpretation.trim().slice(0, 400) }
+          : {}),
+        ...(safeSignals ? { emotionSignals: safeSignals } : {}),
+        ...(safeChecks ? { guardianChecks: safeChecks } : {}),
         ...(safeAudioDataUrl ? { audioDataUrl: safeAudioDataUrl } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -492,7 +696,9 @@ function MainApp() {
 
   async function handleUpdateLog(
     logId: string,
-    updates: Partial<Pick<SoundLogItem, 'guardianNote' | 'contextTag' | 'guideCompleted'>>
+    updates: Partial<
+      Pick<SoundLogItem, 'guardianNote' | 'contextTag' | 'guideCompleted' | 'isFavorite'>
+    >
   ) {
     if (!user) return;
     const logPath = `users/${user.uid}/soundLogs/${logId}`;
@@ -506,6 +712,9 @@ function MainApp() {
       }
       if (updates.guideCompleted !== undefined) {
         payload.guideCompleted = Boolean(updates.guideCompleted);
+      }
+      if (updates.isFavorite !== undefined) {
+        payload.isFavorite = Boolean(updates.isFavorite);
       }
       await updateDoc(doc(db, logPath), payload);
     } catch (err) {
@@ -764,7 +973,12 @@ function MainApp() {
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8">
         {activeTab === 'studio' && (
           <SoundAnalyzerView
-            defaultCatName={profile?.catName || '모찌'}
+            cats={cats}
+            selectedCatId={selectedCatId}
+            onSelectCat={(catId) => setSelectedCatId(catId)}
+            onOpenCatManager={() => setShowCatModal(true)}
+            logs={logs}
+            defaultCatName={profile?.catName || '야옹이'}
             isSignedIn={Boolean(user)}
             onSaveToJournal={handleSaveToJournal}
             onShareToCommunity={handleShareResultToCommunity}
@@ -786,6 +1000,7 @@ function MainApp() {
         {activeTab === 'journal' && (
           <SoundJournalView
             logs={logs}
+            cats={cats}
             loading={logsLoading}
             isSignedIn={Boolean(user)}
             onRequestSignIn={() => void handleSignIn()}
@@ -799,6 +1014,7 @@ function MainApp() {
         {activeTab === 'alerts' && (
           <AlertsAndFrequencyView
             logs={logs}
+            cats={cats}
             settings={alertSettings}
             isSignedIn={Boolean(user)}
             onRequestSignIn={() => void handleSignIn()}
@@ -922,6 +1138,25 @@ function MainApp() {
                 />
               </div>
 
+              <div className="p-3.5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-[#3D2E28]">우리 집 고양이 여러 마리 관리</p>
+                  <p className="text-[11px] text-[#6E5C54] mt-0.5">
+                    등록된 고양이 {cats.length}마리 · 성격·울음 습관 설정
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileModal(false);
+                    setShowCatModal(true);
+                  }}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white border border-[#EADFD4] text-xs font-medium text-[#D97757] hover:bg-[#FCE8DB]/40 whitespace-nowrap"
+                >
+                  관리 열기
+                </button>
+              </div>
+
               <div className="pt-2 flex items-center justify-between gap-3">
                 <button
                   type="button"
@@ -942,6 +1177,21 @@ function MainApp() {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Multi-Cat Profile Manager Modal */}
+      {user && (
+        <CatProfileModal
+          open={showCatModal}
+          cats={cats}
+          selectedCatId={selectedCatId}
+          logs={logs}
+          onClose={() => setShowCatModal(false)}
+          onSelectCat={(catId) => setSelectedCatId(catId)}
+          onCreateCat={handleCreateCat}
+          onUpdateCat={handleUpdateCat}
+          onDeleteCat={handleDeleteCat}
+        />
       )}
 
       {/* Auth Blocked / Guidance Dialog */}

@@ -11,19 +11,21 @@ import {
   Check,
   X,
   LogIn,
+  Star,
 } from 'lucide-react';
-import type { EmotionKey, SoundLogItem } from '../types';
+import type { CatProfile, EmotionKey, SoundLogItem } from '../types';
 import { EMOTION_STYLES, getPatternById } from '../data/catVocalDatabase';
 import { playSavedOrPatternAudio } from '../utils/audioAnalyzer';
 
 interface SoundJournalViewProps {
   logs: SoundLogItem[];
+  cats: CatProfile[];
   loading: boolean;
   isSignedIn: boolean;
   onRequestSignIn: () => void;
   onUpdateLog: (
     logId: string,
-    updates: Partial<Pick<SoundLogItem, 'guardianNote' | 'contextTag' | 'guideCompleted'>>
+    updates: Partial<Pick<SoundLogItem, 'guardianNote' | 'contextTag' | 'guideCompleted' | 'isFavorite'>>
   ) => Promise<void>;
   onDeleteLog: (logId: string) => Promise<void>;
   onShareLogToCommunity: (log: SoundLogItem) => Promise<void>;
@@ -43,6 +45,7 @@ const EMOTION_FILTERS: { key: 'all' | EmotionKey; label: string }[] = [
 
 export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
   logs,
+  cats,
   loading,
   isSignedIn,
   onRequestSignIn,
@@ -52,6 +55,8 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
   onGoToStudio,
 }) => {
   const [emotionFilter, setEmotionFilter] = useState<'all' | EmotionKey>('all');
+  const [catFilter, setCatFilter] = useState<string>('all');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState('');
@@ -99,20 +104,51 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
     }
   }
 
+  const catOptions = useMemo(() => {
+    const names = new Set<string>(cats.map((c) => c.name));
+    for (const log of logs) {
+      if (log.catName) names.add(log.catName);
+    }
+    return Array.from(names);
+  }, [cats, logs]);
+
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return logs.filter((log) => {
       if (emotionFilter !== 'all' && log.emotionKey !== emotionFilter) return false;
+      if (catFilter !== 'all' && log.catName !== catFilter) return false;
+      if (favoritesOnly && !log.isFavorite) return false;
       if (!q) return true;
       return (
         log.catName.toLowerCase().includes(q) ||
         log.translation.toLowerCase().includes(q) ||
+        (log.situationInterpretation || '').toLowerCase().includes(q) ||
         log.guardianNote.toLowerCase().includes(q) ||
         log.matchedPatternName.toLowerCase().includes(q) ||
         log.contextTag.toLowerCase().includes(q)
       );
     });
-  }, [logs, emotionFilter, searchQuery]);
+  }, [logs, emotionFilter, catFilter, favoritesOnly, searchQuery]);
+
+  // Precompute previous recording for each log (matching same cat earlier in time)
+  const previousByLogId = useMemo(() => {
+    const map = new Map<string, SoundLogItem>();
+    for (let i = 0; i < logs.length; i++) {
+      const current = logs[i];
+      for (let j = i + 1; j < logs.length; j++) {
+        const candidate = logs[j];
+        const sameCat =
+          current.catId && candidate.catId
+            ? current.catId === candidate.catId
+            : current.catName === candidate.catName;
+        if (sameCat) {
+          map.set(current.id, candidate);
+          break;
+        }
+      }
+    }
+    return map;
+  }, [logs]);
 
   if (!isSignedIn) {
     return (
@@ -121,7 +157,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
           우리 고양이 울음소리 일지
         </h2>
         <p className="text-sm text-[#6E5C54] mb-6 leading-relaxed">
-          Google 계정으로 로그인하면 녹음한 감정 분석 결과와 집사 행동 가이드 실천 기록이 안전하게 저장됩니다.
+          Google 계정으로 로그인하면 고양이별 녹음 음성과 감정 분석 기록, 즐겨찾기, 이전 기록과의 비교가 안전하게 저장됩니다.
         </p>
         <button
           type="button"
@@ -143,7 +179,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
             고양이 울음소리 일지
           </h1>
           <p className="text-sm text-[#6E5C54] mt-1.5">
-            날짜별 울음소리 감정 기록과 집사 행동 가이드 완료 여부를 관리하세요.
+            날짜별 울음 기록과 실제 녹음 재생, 즐겨찾기, 이전 기록과의 비교를 한곳에서 관리하세요.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -160,38 +196,71 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
         </div>
       </div>
 
-      {/* Filter & Search Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap gap-1.5 p-1.5 bg-[#F7EFE7] rounded-2xl border border-[#EADFD4]">
-          {EMOTION_FILTERS.map((opt) => {
-            const active = emotionFilter === opt.key;
-            return (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => setEmotionFilter(opt.key)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-white text-[#3D2E28] shadow-xs border border-[#EADFD4]'
-                    : 'text-[#6E5C54] hover:text-[#3D2E28]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
+      {/* Filters & Search Bar */}
+      <div className="space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-wrap gap-1.5 p-1.5 bg-[#F7EFE7] rounded-2xl border border-[#EADFD4]">
+            {EMOTION_FILTERS.map((opt) => {
+              const active = emotionFilter === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setEmotionFilter(opt.key)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-white text-[#3D2E28] shadow-xs border border-[#EADFD4]'
+                      : 'text-[#6E5C54] hover:text-[#3D2E28]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="relative w-full lg:w-72">
-          <Search className="w-4 h-4 text-[#8B766C] absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="이름, 번역, 메모 검색..."
-            aria-label="일지 검색"
-            className="w-full h-11 pl-10 pr-4 rounded-xl bg-white border border-[#EADFD4] text-sm text-[#3D2E28] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
-          />
+          <div className="flex flex-wrap items-center gap-2.5">
+            {catOptions.length > 1 && (
+              <select
+                value={catFilter}
+                onChange={(e) => setCatFilter(e.target.value)}
+                aria-label="고양이별 필터"
+                className="h-11 px-3 rounded-xl bg-white border border-[#EADFD4] text-xs font-medium text-[#3D2E28]"
+              >
+                <option value="all">모든 고양이</option>
+                {catOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setFavoritesOnly((prev) => !prev)}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                favoritesOnly
+                  ? 'bg-[#FDF2D0] border-[#EEDB9E] text-[#664611]'
+                  : 'bg-white border-[#EADFD4] text-[#6E5C54] hover:text-[#3D2E28]'
+              }`}
+            >
+              <Star className={`w-3.5 h-3.5 ${favoritesOnly ? 'fill-current text-[#C58B2A]' : ''}`} />
+              즐겨찾기만
+            </button>
+
+            <div className="relative w-full sm:w-60">
+              <Search className="w-4 h-4 text-[#8B766C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="이름, 해석, 메모 검색..."
+                aria-label="일지 검색"
+                className="w-full h-11 pl-10 pr-4 rounded-xl bg-white border border-[#EADFD4] text-sm text-[#3D2E28] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -233,7 +302,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
           <p className="text-sm text-[#6E5C54] mb-5">
             {logs.length === 0
               ? '소리 분석 스튜디오에서 고양이의 첫 번째 울음소리를 녹음해 일지에 남겨보세요.'
-              : '다른 감정 필터를 선택하거나 검색어를 지워보세요.'}
+              : '다른 감정 필터나 고양이 필터를 선택하거나 검색어를 지워보세요.'}
           </p>
           {logs.length === 0 && (
             <button
@@ -260,6 +329,9 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
             });
             const isEditing = editingId === log.id;
             const isBusy = busyId === log.id;
+            const prevLog = previousByLogId.get(log.id);
+            const hzDiff = prevLog ? log.dominantHz - prevLog.dominantHz : 0;
+            const durDiff = prevLog ? Number((log.durationSec - prevLog.durationSec).toFixed(1)) : 0;
 
             return (
               <article
@@ -267,9 +339,9 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                 className="bg-white border border-[#EADFD4] rounded-3xl p-6 space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-[#6E5C54]">
-                      <span className="font-medium text-[#3D2E28]">{log.catName}</span>
+                      <span className="font-semibold text-[#3D2E28]">{log.catName}</span>
                       <span aria-hidden="true">·</span>
                       <span style={{ color: style.textHex }} className="font-medium">
                         {log.emotionLabel}
@@ -279,19 +351,55 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">{log.dominantHz} Hz</span>
                       <span aria-hidden="true">·</span>
+                      <span className="font-mono-tabular">{log.durationSec}초</span>
+                      {log.repetitionCount && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-tabular">반복 {log.repetitionCount}회</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">{dateStr}</span>
                     </div>
 
                     <h3 className="text-lg font-semibold text-[#3D2E28]">
-                      “{log.translation}”
+                      {log.translation}
                     </h3>
+                    {log.situationInterpretation && (
+                      <p className="text-sm text-[#5C4B44] leading-relaxed">
+                        {log.situationInterpretation}
+                      </p>
+                    )}
                     <p className="text-xs text-[#6E5C54]">
-                      DB 매칭: {log.matchedPatternName} (일치도{' '}
+                      기준 패턴: {log.matchedPatternName} (일치도{' '}
                       <span className="font-mono-tabular">{log.confidence}%</span>)
+                      {log.pitchContour ? ` · 음높이 ${log.pitchContour}` : ''}
+                      {log.volumeTrend ? ` · 음량 ${log.volumeTrend}` : ''}
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      aria-label={log.isFavorite ? '즐겨찾기 해제' : '즐겨찾기 추가'}
+                      onClick={async () => {
+                        setBusyId(log.id);
+                        try {
+                          await onUpdateLog(log.id, { isFavorite: !log.isFavorite });
+                        } finally {
+                          setBusyId(null);
+                        }
+                      }}
+                      className={`min-h-[40px] min-w-[40px] px-2.5 py-1.5 rounded-xl border flex items-center justify-center transition-colors ${
+                        log.isFavorite
+                          ? 'bg-[#FDF2D0] border-[#EEDB9E] text-[#C58B2A]'
+                          : 'bg-[#FDF9F5] border-[#EADFD4] text-[#8B766C] hover:text-[#3D2E28]'
+                      }`}
+                    >
+                      <Star className={`w-4 h-4 ${log.isFavorite ? 'fill-current' : ''}`} />
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => void handlePlayLogAudio(log)}
@@ -341,6 +449,22 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                   </div>
                 </div>
 
+                {/* Comparison with Previous Recording for the Same Cat */}
+                {prevLog && (
+                  <div className="px-4 py-2.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs text-[#6E5C54]">
+                    <span className="font-medium text-[#3D2E28]">이전 분석과 비교: </span>
+                    직전 {prevLog.catName} 기록({prevLog.emotionLabel}, {prevLog.dominantHz} Hz,{' '}
+                    {prevLog.durationSec}초) 대비 주 주파수{' '}
+                    <span className="font-mono-tabular font-medium text-[#3D2E28]">
+                      {hzDiff >= 0 ? `+${hzDiff}` : hzDiff} Hz
+                    </span>
+                    , 발성 길이{' '}
+                    <span className="font-mono-tabular font-medium text-[#3D2E28]">
+                      {durDiff >= 0 ? `+${durDiff}` : durDiff}초
+                    </span>
+                  </div>
+                )}
+
                 {/* Action Guide Summary */}
                 <div
                   className="rounded-2xl p-4 border text-sm space-y-1.5"
@@ -350,7 +474,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                     color: style.textHex,
                   }}
                 >
-                  <p className="text-xs font-semibold">권장 집사 행동</p>
+                  <p className="text-xs font-semibold">보호자 조언</p>
                   <ul className="space-y-1 text-[#3D2E28]">
                     {log.actionGuide.map((step, i) => (
                       <li key={i} className="flex items-start gap-2 text-xs sm:text-sm">
@@ -406,7 +530,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                       <p className="text-sm text-[#6E5C54]">
                         {log.guardianNote ? (
                           <>
-                            <span className="font-medium text-[#3D2E28]">집사 메모: </span>
+                            <span className="font-medium text-[#3D2E28]">보호자 메모: </span>
                             {log.guardianNote}
                           </>
                         ) : (

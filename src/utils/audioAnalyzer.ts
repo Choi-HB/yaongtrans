@@ -63,7 +63,99 @@ export function extractAcousticFeaturesFromBuffer(audioBuffer: AudioBuffer): Aco
         )
       : 38;
 
-  // 4. Coarse 16-band energy profile via Goertzel/DFT bins across 80Hz..2400Hz
+  // 4. Vocal burst segmentation for repetitionCount & inter-burst interval
+  const frameSize = Math.max(128, Math.floor(sampleRate * 0.025)); // 25ms frames
+  const frameRms: number[] = [];
+  let maxFrameRms = 0;
+  for (let start = 0; start < channelData.length; start += frameSize) {
+    const end = Math.min(channelData.length, start + frameSize);
+    let sq = 0;
+    for (let i = start; i < end; i++) {
+      sq += channelData[i] * channelData[i];
+    }
+    const val = Math.sqrt(sq / Math.max(1, end - start));
+    frameRms.push(val);
+    if (val > maxFrameRms) maxFrameRms = val;
+  }
+
+  const activeThreshold = Math.max(0.012, maxFrameRms * 0.24);
+  const rawBursts: Array<{ startFrame: number; endFrame: number }> = [];
+  let inBurst = false;
+  let burstStart = 0;
+  for (let f = 0; f < frameRms.length; f++) {
+    if (frameRms[f] >= activeThreshold) {
+      if (!inBurst) {
+        inBurst = true;
+        burstStart = f;
+      }
+    } else if (inBurst) {
+      rawBursts.push({ startFrame: burstStart, endFrame: f - 1 });
+      inBurst = false;
+    }
+  }
+  if (inBurst) {
+    rawBursts.push({ startFrame: burstStart, endFrame: frameRms.length - 1 });
+  }
+
+  // Merge tiny gaps (< 100ms = 4 frames) and filter ultra-short clicks (< 75ms = 3 frames)
+  const mergedBursts: Array<{ startFrame: number; endFrame: number }> = [];
+  for (const b of rawBursts) {
+    const prev = mergedBursts[mergedBursts.length - 1];
+    if (prev && b.startFrame - prev.endFrame <= 4) {
+      prev.endFrame = b.endFrame;
+    } else {
+      mergedBursts.push({ ...b });
+    }
+  }
+  const vocalBursts = mergedBursts.filter((b) => b.endFrame - b.startFrame + 1 >= 3);
+  const repetitionCount = Math.max(1, Math.min(50, vocalBursts.length));
+
+  let averageIntervalSec = 0;
+  if (vocalBursts.length >= 2) {
+    let gapSumSec = 0;
+    for (let k = 1; k < vocalBursts.length; k++) {
+      const gapFrames = Math.max(0, vocalBursts[k].startFrame - vocalBursts[k - 1].endFrame - 1);
+      gapSumSec += (gapFrames * frameSize) / sampleRate;
+    }
+    averageIntervalSec = Math.min(30, Number((gapSumSec / (vocalBursts.length - 1)).toFixed(2)));
+  }
+
+  // 5. Pitch contour direction
+  let pitchContour = '일정한 톤';
+  if (pitchSamples.length < 2) {
+    pitchContour = '단일 발성';
+  } else {
+    const mid = Math.floor(pitchSamples.length / 2);
+    const earlyAvg = pitchSamples.slice(0, mid).reduce((a, b) => a + b, 0) / mid;
+    const lateAvg =
+      pitchSamples.slice(mid).reduce((a, b) => a + b, 0) / Math.max(1, pitchSamples.length - mid);
+    if (lateAvg - earlyAvg > 35) {
+      pitchContour = '상승 톤';
+    } else if (earlyAvg - lateAvg > 35) {
+      pitchContour = '하강 톤';
+    } else if (pitchVariance > 75) {
+      pitchContour = '음높이 변화 큼';
+    }
+  }
+
+  // 6. Volume trend over active vocalized frames
+  const activeFrames = frameRms.filter((r) => r >= activeThreshold * 0.7);
+  let volumeTrend = '비교적 일정함';
+  if (activeFrames.length >= 4) {
+    const half = Math.floor(activeFrames.length / 2);
+    const earlyVol = activeFrames.slice(0, half).reduce((a, b) => a + b, 0) / half;
+    const lateVol =
+      activeFrames.slice(half).reduce((a, b) => a + b, 0) / Math.max(1, activeFrames.length - half);
+    if (lateVol > earlyVol * 1.22) {
+      volumeTrend = '점점 커짐';
+    } else if (lateVol < earlyVol * 0.78) {
+      volumeTrend = '점점 잦아듦';
+    } else if (repetitionCount >= 2) {
+      volumeTrend = '강약 반복';
+    }
+  }
+
+  // 7. Coarse 16-band energy profile via Goertzel/DFT bins across 80Hz..2400Hz
   const spectrumBands = computeSpectralBands(channelData, sampleRate, 16);
 
   return {
@@ -71,6 +163,10 @@ export function extractAcousticFeaturesFromBuffer(audioBuffer: AudioBuffer): Aco
     pitchVariance,
     durationSec,
     rmsEnergy: Number(rmsEnergy.toFixed(4)),
+    repetitionCount,
+    averageIntervalSec,
+    pitchContour,
+    volumeTrend,
     waveformBars: normalizedBars,
     spectrumBands,
   };

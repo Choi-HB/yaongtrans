@@ -44,6 +44,52 @@
       },
       "required": ["uid", "displayName", "email", "catName", "createdAt", "updatedAt"]
     },
+    "CatProfile": {
+      "title": "CatProfile",
+      "description": "Individual cat profile for multi-cat households, storing age, gender, personality, vocal habits, and health/behavior notes.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "ageYears": {
+          "type": "integer"
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["male", "female", "unknown"]
+        },
+        "personality": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "vocalHabit": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "healthNotes": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "name", "ageYears", "gender", "personality", "vocalHabit", "healthNotes", "createdAt", "updatedAt"]
+    },
     "AlertSettings": {
       "title": "AlertSettings",
       "description": "Guardian vocalization frequency alert thresholds and notification preferences.",
@@ -167,6 +213,39 @@
           "type": "string",
           "maxLength": 280000,
           "pattern": "^data:audio/[a-zA-Z0-9.+\\-]+;base64,[A-Za-z0-9+/=]+$"
+        },
+        "catId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isFavorite": {
+          "type": "boolean"
+        },
+        "repetitionCount": {
+          "type": "integer"
+        },
+        "averageIntervalSec": {
+          "type": "number"
+        },
+        "pitchContour": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "volumeTrend": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "situationInterpretation": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "emotionSignals": {
+          "type": "array"
+        },
+        "guardianChecks": {
+          "type": "array"
         },
         "createdAt": {
           "type": "string",
@@ -358,6 +437,10 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private guardian profile and cat companion metadata."
+    },
+    "/users/{userId}/cats/{catId}": {
+      "schema": { "$ref": "#/entities/CatProfile" },
+      "description": "Registered cat companion profiles for multi-cat tracking."
     },
     "/users/{userId}/settings/{settingId}": {
       "schema": { "$ref": "#/entities/AlertSettings" },

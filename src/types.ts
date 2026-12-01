@@ -36,11 +36,22 @@ export interface VocalPattern {
   };
 }
 
+export type EmotionSignalLevel = '높음' | '보통' | '추가 확인 필요' | '뚜렷한 근거 없음';
+
+export interface EmotionSignalItem {
+  label: string;
+  level: EmotionSignalLevel;
+}
+
 export interface AcousticFeatures {
   dominantHz: number;
   pitchVariance: number;
   durationSec: number;
   rmsEnergy: number;
+  repetitionCount: number;
+  averageIntervalSec: number;
+  pitchContour: string;
+  volumeTrend: string;
   waveformBars: number[];
   spectrumBands: number[];
 }
@@ -60,6 +71,10 @@ export interface AnalysisResult {
   matchedPatternName: string;
   similarityScore: number;
   secondaryPatterns: SecondaryPatternMatch[];
+  headlineMessage: string;
+  situationInterpretation: string;
+  emotionSignals: EmotionSignalItem[];
+  guardianChecks: string[];
   translation: string;
   acousticComparison: string;
   actionGuide: string[];
@@ -68,7 +83,20 @@ export interface AnalysisResult {
   audioUrl?: string;
   audioDataUrl?: string;
   contextTag: string;
+  catId?: string;
   catName: string;
+}
+
+export interface CatProfile {
+  id: string;
+  userId: string;
+  name: string;
+  ageYears: number;
+  gender: 'male' | 'female' | 'unknown';
+  personality: string;
+  vocalHabit: string;
+  healthNotes: string;
+  createdAtMs: number;
 }
 
 export interface UserProfile {
@@ -96,6 +124,7 @@ export interface AlertSettings {
 export interface SoundLogItem {
   id: string;
   userId: string;
+  catId?: string;
   catName: string;
   emotionKey: EmotionKey;
   emotionLabel: string;
@@ -110,9 +139,17 @@ export interface SoundLogItem {
   contextTag: string;
   guardianNote: string;
   guideCompleted: boolean;
+  isFavorite: boolean;
   isShared: boolean;
   recordedHour: number;
   audioDataUrl?: string;
+  repetitionCount?: number;
+  averageIntervalSec?: number;
+  pitchContour?: string;
+  volumeTrend?: string;
+  situationInterpretation?: string;
+  emotionSignals?: EmotionSignalItem[];
+  guardianChecks?: string[];
   createdAtMs: number;
 }
 
