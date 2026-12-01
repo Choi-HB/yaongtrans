@@ -163,6 +163,11 @@
         "recordedHour": {
           "type": "integer"
         },
+        "audioDataUrl": {
+          "type": "string",
+          "maxLength": 280000,
+          "pattern": "^data:audio/[a-zA-Z0-9.+\\-]+;base64,[A-Za-z0-9+/=]+$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -264,6 +269,11 @@
         "visibility": {
           "type": "string",
           "enum": ["public"]
+        },
+        "audioDataUrl": {
+          "type": "string",
+          "maxLength": 280000,
+          "pattern": "^data:audio/[a-zA-Z0-9.+\\-]+;base64,[A-Za-z0-9+/=]+$"
         },
         "createdAt": {
           "type": "string",

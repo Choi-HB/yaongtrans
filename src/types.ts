@@ -66,6 +66,7 @@ export interface AnalysisResult {
   avoidTip: string;
   acoustics: AcousticFeatures;
   audioUrl?: string;
+  audioDataUrl?: string;
   contextTag: string;
   catName: string;
 }
@@ -111,6 +112,7 @@ export interface SoundLogItem {
   guideCompleted: boolean;
   isShared: boolean;
   recordedHour: number;
+  audioDataUrl?: string;
   createdAtMs: number;
 }
 
@@ -131,6 +133,7 @@ export interface CommunityPostItem {
   commentsCount: number;
   lastCommentId?: string;
   visibility: 'public';
+  audioDataUrl?: string;
   createdAtMs: number;
 }
 

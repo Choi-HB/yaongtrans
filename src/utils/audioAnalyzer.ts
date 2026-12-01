@@ -309,6 +309,99 @@ export async function synthesizeCatSampleWav(pattern: VocalPattern): Promise<Blo
 }
 
 /**
+ * Encodes a compact 8kHz mono PCM WAV Blob (up to maxSeconds) for persistent storage
+ * inside Firestore documents when raw audio is larger than 200KB.
+ */
+function encodeCompactWavFromBuffer(audioBuffer: AudioBuffer, maxSeconds = 8): Blob {
+  const targetSampleRate = Math.min(8000, audioBuffer.sampleRate);
+  const source = audioBuffer.getChannelData(0);
+  const ratio = audioBuffer.sampleRate / targetSampleRate;
+  const maxSamples = targetSampleRate * maxSeconds;
+  const targetLength = Math.min(maxSamples, Math.max(800, Math.floor(source.length / ratio)));
+  const samples = new Float32Array(targetLength);
+
+  if (ratio <= 1.01) {
+    for (let i = 0; i < Math.min(source.length, targetLength); i++) {
+      samples[i] = source[i];
+    }
+  } else {
+    for (let i = 0; i < targetLength; i++) {
+      const startIdx = Math.floor(i * ratio);
+      const endIdx = Math.min(source.length, Math.max(startIdx + 1, Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      for (let j = startIdx; j < endIdx; j++) {
+        sum += source[j];
+      }
+      samples[i] = sum / (endIdx - startIdx);
+    }
+  }
+
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+
+  writeString(view, 0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeString(view, 8, 'WAVE');
+  writeString(view, 12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, targetSampleRate, true);
+  view.setUint32(28, targetSampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeString(view, 36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+/**
+ * Encodes recorded/uploaded audio into a compact `data:audio/...;base64,...` URI
+ * bounded to <= 280,000 characters for safe Firestore persistence.
+ */
+export async function encodeAudioForStorage(rawBlob: Blob): Promise<string | undefined> {
+  const MAX_LEN = 275000;
+  try {
+    const rawCleanMime = (rawBlob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
+    if (rawBlob.size > 0 && rawBlob.size <= 195000 && /^audio\/[a-z0-9.+-]+$/.test(rawCleanMime)) {
+      const b64 = await blobToBase64(rawBlob);
+      const dataUrl = `data:${rawCleanMime};base64,${b64}`;
+      if (dataUrl.length <= MAX_LEN) {
+        return dataUrl;
+      }
+    }
+
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx();
+    try {
+      const decoded = await ctx.decodeAudioData(await rawBlob.arrayBuffer());
+      for (const secCap of [8, 5, 3]) {
+        const compactWav = encodeCompactWavFromBuffer(decoded, secCap);
+        const b64 = await blobToBase64(compactWav);
+        const dataUrl = `data:audio/wav;base64,${b64}`;
+        if (dataUrl.length <= MAX_LEN) {
+          return dataUrl;
+        }
+      }
+    } finally {
+      await ctx.close();
+    }
+  } catch {
+    // Skip audio storage if codec cannot be compacted cleanly
+  }
+  return undefined;
+}
+
+/**
  * Plays a short acoustic preview of any database vocal pattern using Web Audio.
  */
 export async function playPatternPreview(pattern: VocalPattern): Promise<void> {
@@ -317,4 +410,38 @@ export async function playPatternPreview(pattern: VocalPattern): Promise<void> {
   const audio = new Audio(url);
   audio.onended = () => URL.revokeObjectURL(url);
   await audio.play();
+}
+
+/**
+ * Plays saved recorded audio if present; otherwise falls back to database pattern preview.
+ * Returns the active HTMLAudioElement so callers can stop or track playback completion.
+ */
+export async function playSavedOrPatternAudio(
+  audioDataUrl: string | undefined,
+  pattern: VocalPattern,
+  onEnded?: () => void
+): Promise<HTMLAudioElement> {
+  if (audioDataUrl && audioDataUrl.startsWith('data:audio/')) {
+    const audio = new Audio(audioDataUrl);
+    if (onEnded) {
+      audio.onended = onEnded;
+      audio.onerror = onEnded;
+    }
+    await audio.play();
+    return audio;
+  }
+
+  const wavBlob = await synthesizeCatSampleWav(pattern);
+  const url = URL.createObjectURL(wavBlob);
+  const audio = new Audio(url);
+  audio.onended = () => {
+    URL.revokeObjectURL(url);
+    onEnded?.();
+  };
+  audio.onerror = () => {
+    URL.revokeObjectURL(url);
+    onEnded?.();
+  };
+  await audio.play();
+  return audio;
 }

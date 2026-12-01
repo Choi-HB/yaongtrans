@@ -1,13 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Heart,
   MessageCircle,
   Volume2,
+  Square,
   Share2,
   Send,
   Trash2,
   Check,
   LogIn,
+  X,
 } from 'lucide-react';
 import type {
   CommunityPostItem,
@@ -20,7 +22,7 @@ import {
   EMOTION_STYLES,
   getPatternById,
 } from '../data/catVocalDatabase';
-import { playPatternPreview } from '../utils/audioAnalyzer';
+import { playSavedOrPatternAudio } from '../utils/audioAnalyzer';
 import {
   collection,
   onSnapshot,
@@ -71,11 +73,53 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [comments, setComments] = useState<PostCommentItem[]>([]);
   const [commentInput, setCommentInput] = useState('');
   const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
+  const [playingPostId, setPlayingPostId] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Quick share from recent journal entry
   const [selectedLogId, setSelectedLogId] = useState('');
   const [storyDraft, setStoryDraft] = useState('');
   const [sharingQuick, setSharingQuick] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (activeAudioRef.current) {
+        activeAudioRef.current.pause();
+        activeAudioRef.current = null;
+      }
+    };
+  }, []);
+
+  function stopCurrentAudio() {
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current.currentTime = 0;
+      activeAudioRef.current = null;
+    }
+    setPlayingPostId(null);
+  }
+
+  async function handlePlayPostAudio(post: CommunityPostItem) {
+    setAudioError(null);
+    if (playingPostId === post.id) {
+      stopCurrentAudio();
+      return;
+    }
+    stopCurrentAudio();
+    const pattern = getPatternById(post.matchedPatternId);
+    try {
+      setPlayingPostId(post.id);
+      const audio = await playSavedOrPatternAudio(post.audioDataUrl, pattern, () => {
+        activeAudioRef.current = null;
+        setPlayingPostId((curr) => (curr === post.id ? null : curr));
+      });
+      activeAudioRef.current = audio;
+    } catch {
+      setPlayingPostId(null);
+      setAudioError('소리를 재생할 수 없습니다. 브라우저 소리 설정을 확인해 주세요.');
+    }
+  }
 
   const shareableLogs = useMemo(
     () => recentLogs.filter((l) => !l.isShared).slice(0, 10),
@@ -273,6 +317,23 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         })}
       </div>
 
+      {audioError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-2xl bg-[#F9E2E2] border border-[#EAC0C0] text-[#632222] text-xs flex items-center justify-between gap-2"
+        >
+          <span>{audioError}</span>
+          <button
+            type="button"
+            onClick={() => setAudioError(null)}
+            className="text-[#632222] hover:opacity-75"
+            aria-label="닫기"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Loading */}
       {loading && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -302,7 +363,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {filteredPosts.map((post) => {
             const style = EMOTION_STYLES[post.emotionKey] || EMOTION_STYLES.affection;
-            const pattern = getPatternById(post.matchedPatternId);
             const liked = likedPostIds.has(post.id);
             const isAuthor = currentUid === post.authorId;
             const isCommentsOpen = openCommentsPostId === post.id;
@@ -398,11 +458,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => void playPatternPreview(pattern)}
-                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs font-medium text-[#3D2E28] hover:bg-[#F7EFE7] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                        onClick={() => void handlePlayPostAudio(post)}
+                        className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                          playingPostId === post.id
+                            ? 'bg-[#FCE8DB] border-[#F2C9B2] text-[#6E3524]'
+                            : 'bg-[#FDF9F5] border-[#EADFD4] text-[#3D2E28] hover:bg-[#F7EFE7]'
+                        }`}
                       >
-                        <Volume2 className="w-3.5 h-3.5 text-[#D97757]" />
-                        소리 듣기
+                        {playingPostId === post.id ? (
+                          <>
+                            <Square className="w-3.5 h-3.5 text-[#D97757] fill-current" />
+                            재생 중...
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3.5 h-3.5 text-[#D97757]" />
+                            {post.audioDataUrl ? '녹음 소리 듣기' : '기준음 듣기'}
+                          </>
+                        )}
                       </button>
 
                       <button

@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Volume2,
+  Square,
   CheckCircle2,
   Circle,
   Trash2,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { EmotionKey, SoundLogItem } from '../types';
 import { EMOTION_STYLES, getPatternById } from '../data/catVocalDatabase';
-import { playPatternPreview } from '../utils/audioAnalyzer';
+import { playSavedOrPatternAudio } from '../utils/audioAnalyzer';
 
 interface SoundJournalViewProps {
   logs: SoundLogItem[];
@@ -55,6 +56,48 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (activeAudioRef.current) {
+        activeAudioRef.current.pause();
+        activeAudioRef.current = null;
+      }
+    };
+  }, []);
+
+  function stopCurrentAudio() {
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current.currentTime = 0;
+      activeAudioRef.current = null;
+    }
+    setPlayingId(null);
+  }
+
+  async function handlePlayLogAudio(log: SoundLogItem) {
+    setAudioError(null);
+    if (playingId === log.id) {
+      stopCurrentAudio();
+      return;
+    }
+    stopCurrentAudio();
+    const pattern = getPatternById(log.matchedPatternId);
+    try {
+      setPlayingId(log.id);
+      const audio = await playSavedOrPatternAudio(log.audioDataUrl, pattern, () => {
+        activeAudioRef.current = null;
+        setPlayingId((curr) => (curr === log.id ? null : curr));
+      });
+      activeAudioRef.current = audio;
+    } catch {
+      setPlayingId(null);
+      setAudioError('소리를 재생할 수 없습니다. 브라우저 소리 설정을 확인해 주세요.');
+    }
+  }
 
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -152,6 +195,23 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
         </div>
       </div>
 
+      {audioError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-2xl bg-[#F9E2E2] border border-[#EAC0C0] text-[#632222] text-xs flex items-center justify-between gap-2"
+        >
+          <span>{audioError}</span>
+          <button
+            type="button"
+            onClick={() => setAudioError(null)}
+            className="text-[#632222] hover:opacity-75"
+            aria-label="닫기"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Loading State */}
       {loading && (
         <div className="space-y-4">
@@ -192,7 +252,6 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
         <div className="space-y-4">
           {filteredLogs.map((log) => {
             const style = EMOTION_STYLES[log.emotionKey] || EMOTION_STYLES.affection;
-            const pattern = getPatternById(log.matchedPatternId);
             const dateStr = new Date(log.createdAtMs).toLocaleString('ko-KR', {
               month: 'short',
               day: 'numeric',
@@ -235,11 +294,24 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => void playPatternPreview(pattern)}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs font-medium text-[#3D2E28] hover:bg-[#F7EFE7] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                      onClick={() => void handlePlayLogAudio(log)}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        playingId === log.id
+                          ? 'bg-[#FCE8DB] border-[#F2C9B2] text-[#6E3524]'
+                          : 'bg-[#FDF9F5] border-[#EADFD4] text-[#3D2E28] hover:bg-[#F7EFE7]'
+                      }`}
                     >
-                      <Volume2 className="w-3.5 h-3.5 text-[#D97757]" />
-                      유사음 듣기
+                      {playingId === log.id ? (
+                        <>
+                          <Square className="w-3.5 h-3.5 text-[#D97757] fill-current" />
+                          재생 중...
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5 text-[#D97757]" />
+                          {log.audioDataUrl ? '녹음 소리 듣기' : '기준음 듣기'}
+                        </>
+                      )}
                     </button>
 
                     <button

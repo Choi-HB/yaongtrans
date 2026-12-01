@@ -71,6 +71,14 @@ function makeSafeId(prefix: string): string {
   return `${prefix}_${rand}`.slice(0, 120);
 }
 
+const AUDIO_DATA_URL_REGEX = /^data:audio\/[a-zA-Z0-9.+\-]+;base64,[A-Za-z0-9+/=]+$/;
+
+function sanitizeAudioDataUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  if (value.length === 0 || value.length > 280000) return undefined;
+  return AUDIO_DATA_URL_REGEX.test(value) ? value : undefined;
+}
+
 const NAV_ITEMS: { key: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { key: 'studio', label: '소리 분석', icon: Mic },
   { key: 'database', label: '울음 DB', icon: Database },
@@ -206,6 +214,7 @@ function MainApp() {
             guideCompleted: Boolean(data.guideCompleted),
             isShared: Boolean(data.isShared),
             recordedHour: Number(data.recordedHour ?? 12),
+            audioDataUrl: sanitizeAudioDataUrl(data.audioDataUrl),
             createdAtMs,
           };
         });
@@ -275,6 +284,7 @@ function MainApp() {
             commentsCount: Number(data.commentsCount || 0),
             lastCommentId: data.lastCommentId ? String(data.lastCommentId) : undefined,
             visibility: 'public',
+            audioDataUrl: sanitizeAudioDataUrl(data.audioDataUrl),
             createdAtMs,
           };
         });
@@ -448,6 +458,8 @@ function MainApp() {
         ? result.actionGuide.slice(0, 5).map((s) => s.slice(0, 160))
         : ['고양이를 부드럽게 쓰다듬어 주세요.'];
 
+    const safeAudioDataUrl = sanitizeAudioDataUrl(result.audioDataUrl);
+
     try {
       await setDoc(doc(db, logPath), {
         userId: user.uid,
@@ -467,6 +479,7 @@ function MainApp() {
         guideCompleted: false,
         isShared: false,
         recordedHour: new Date().getHours(),
+        ...(safeAudioDataUrl ? { audioDataUrl: safeAudioDataUrl } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -515,6 +528,7 @@ function MainApp() {
     if (!user) return;
     const postId = makeSafeId('post');
     const postPath = `communityPosts/${postId}`;
+    const safeAudioDataUrl = sanitizeAudioDataUrl(result.audioDataUrl);
     try {
       await setDoc(doc(db, postPath), {
         authorId: user.uid,
@@ -531,6 +545,7 @@ function MainApp() {
         likesCount: 0,
         commentsCount: 0,
         visibility: 'public',
+        ...(safeAudioDataUrl ? { audioDataUrl: safeAudioDataUrl } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -545,6 +560,7 @@ function MainApp() {
     const postId = makeSafeId('post');
     const postRef = doc(db, 'communityPosts', postId);
     const logRef = doc(db, 'users', user.uid, 'soundLogs', log.id);
+    const safeAudioDataUrl = sanitizeAudioDataUrl(log.audioDataUrl);
 
     const storyText = (
       customStory ||
@@ -569,6 +585,7 @@ function MainApp() {
         likesCount: 0,
         commentsCount: 0,
         visibility: 'public',
+        ...(safeAudioDataUrl ? { audioDataUrl: safeAudioDataUrl } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

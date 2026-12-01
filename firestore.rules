@@ -99,7 +99,7 @@ service cloud.firestore {
           'matchedPatternId', 'matchedPatternName', 'confidence',
           'dominantHz', 'durationSec', 'translation', 'actionGuide',
           'avoidTip', 'contextTag', 'guardianNote', 'guideCompleted',
-          'isShared', 'recordedHour', 'createdAt', 'updatedAt'
+          'isShared', 'recordedHour', 'audioDataUrl', 'createdAt', 'updatedAt'
         ])
         && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
         && data.catName is string && data.catName.size() >= 1 && data.catName.size() <= 40
@@ -118,6 +118,7 @@ service cloud.firestore {
         && data.guideCompleted is bool
         && data.isShared is bool
         && data.recordedHour is int && data.recordedHour >= 0 && data.recordedHour <= 23
+        && (!('audioDataUrl' in data) || (data.audioDataUrl is string && data.audioDataUrl.size() <= 280000 && data.audioDataUrl.matches('^data:audio/[a-zA-Z0-9.+\\-]+;base64,[A-Za-z0-9+/=]+$')))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -133,7 +134,7 @@ service cloud.firestore {
           'authorId', 'authorName', 'catName', 'emotionKey', 'emotionLabel',
           'matchedPatternId', 'matchedPatternName', 'dominantHz', 'durationSec',
           'translation', 'story', 'likesCount', 'commentsCount', 'lastCommentId', 'visibility',
-          'createdAt', 'updatedAt'
+          'audioDataUrl', 'createdAt', 'updatedAt'
         ])
         && data.authorId is string && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
@@ -150,6 +151,7 @@ service cloud.firestore {
         && data.commentsCount is int && data.commentsCount >= 0
         && (!('lastCommentId' in data) || isValidId(data.lastCommentId))
         && data.visibility == 'public'
+        && (!('audioDataUrl' in data) || (data.audioDataUrl is string && data.audioDataUrl.size() <= 280000 && data.audioDataUrl.matches('^data:audio/[a-zA-Z0-9.+\\-]+;base64,[A-Za-z0-9+/=]+$')))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

@@ -20,6 +20,7 @@ import {
 } from '../data/catVocalDatabase';
 import {
   blobToBase64,
+  encodeAudioForStorage,
   playPatternPreview,
   prepareAudioForAnalysis,
   synthesizeCatSampleWav,
@@ -358,14 +359,16 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
       }
 
       const audioUrl = URL.createObjectURL(rawBlob);
+      const audioDataUrl = await encodeAudioForStorage(rawBlob);
       const parsedResult = payload as unknown as Omit<
         AnalysisResult,
-        'acoustics' | 'audioUrl' | 'contextTag' | 'catName'
+        'acoustics' | 'audioUrl' | 'audioDataUrl' | 'contextTag' | 'catName'
       >;
       setResult({
         ...parsedResult,
         acoustics: features,
         audioUrl,
+        audioDataUrl,
         contextTag,
         catName: catName.trim() || '우리 고양이',
       });
