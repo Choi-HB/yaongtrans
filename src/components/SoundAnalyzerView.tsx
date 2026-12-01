@@ -1194,6 +1194,61 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
           TV나 가전제품 소음이 적은 환경에서 고양이와 30–50cm 거리로 1–5초간 녹음할수록 정확도가 높아집니다. 음성이 모호하거나 배경 잡음이 큰 경우 억지로 감정을 단정하지 않고 추가 확인 필요로 안내합니다.
         </div>
       </section>
+
+      {/* Educational Observation Guide & FAQ */}
+      <section className="bg-white border border-[#EADFD4] rounded-3xl p-6 sm:p-8 space-y-6">
+        <div className="pb-4 border-b border-[#EADFD4]">
+          <h2 className="text-lg font-semibold text-[#3D2E28]">
+            고양이 울음소리 관찰 가이드 및 자주 묻는 질문
+          </h2>
+          <p className="text-sm text-[#6E5C54] mt-1">
+            소리의 높낮이와 반복 리듬을 고양이의 몸짓·상황과 함께 살피면 소통의 정확도가 높아집니다.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <article className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
+            <h3 className="text-sm font-semibold text-[#3D2E28]">짧고 반복되는 밝은 울음</h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              0.3~0.8초 길이의 짧은 발성이나 굴림음(트릴)이 반복될 때는 보호자에게 반가움을 표현하거나 식사·놀이를 요청하는 경우가 많습니다. 고양이의 시선이 밥그릇이나 장난감을 향하는지 함께 확인해 보세요.
+            </p>
+          </article>
+
+          <article className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
+            <h3 className="text-sm font-semibold text-[#3D2E28]">길고 낮게 이어지는 울음</h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              1.5초 이상 길게 이어지거나 끝음이 낮아지는 울음소리는 불안, 영역 경계, 혹은 환경 변화로 인한 스트레스를 나타낼 수 있습니다. 귀가 뒤로 젖혀졌는지, 꼬리를 낮추고 있는지 몸짓을 함께 살펴주세요.
+            </p>
+          </article>
+
+          <article className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
+            <h3 className="text-sm font-semibold text-[#3D2E28]">수의학적 확인이 필요한 경우</h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              평소 조용하던 고양이가 화장실 주변에서 갑자기 크게 울거나, 새벽에 방향을 잃은 듯 반복적으로 하울링을 하고 식욕·배변 이상이 동반된다면 지체 없이 수의사와 상담하는 것이 안전합니다.
+            </p>
+          </article>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+          <div className="p-4 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-1.5">
+            <h3 className="text-sm font-semibold text-[#3D2E28]">
+              Q. 고양이마다 목소리 톤이 다른데 어떻게 비교하나요?
+            </h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              고양이 프로필에 이름과 평소 울음 습관을 등록한 뒤 감정 일지에 기록을 4건 이상 쌓으면, 해당 고양이의 평소 평균 주파수와 길이를 기준으로 최근 변화를 비교해 드립니다.
+            </p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-1.5">
+            <h3 className="text-sm font-semibold text-[#3D2E28]">
+              Q. 사람 목소리나 TV 소리가 섞이면 어떻게 되나요?
+            </h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              야옹번역실은 사람 말소리를 번역하는 일반 음성인식을 쓰지 않으며, 배경 소음이 크거나 고양이 발성이 불명확한 경우 억지로 단정하지 않고 추가 확인 필요 상태로 안내합니다.
+            </p>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };

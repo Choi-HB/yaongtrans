@@ -10,6 +10,7 @@ import {
   Check,
   LogIn,
   X,
+  Flag,
 } from 'lucide-react';
 import type {
   CommunityPostItem,
@@ -75,6 +76,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
   const [playingPostId, setPlayingPostId] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [reportingPostId, setReportingPostId] = useState<string | null>(null);
+  const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Quick share from recent journal entry
@@ -209,24 +212,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             className="w-full h-full object-cover"
           />
         </div>
-        <div className="md:col-span-7 p-8 flex flex-col justify-center">
-          <h2 className="text-xl font-semibold text-[#3D2E28] mb-2">
-            집사 커뮤니티에서 고양이 이야기를 나누세요
-          </h2>
-          <p className="text-sm text-[#6E5C54] mb-6 leading-relaxed">
-            다른 집사들이 해석한 고양이의 속마음을 들어보고, 우리 고양이의 귀여운 울음소리 기록도 친구들에게 공유해 보세요.
-          </p>
-          <div>
-            <button
-              type="button"
-              onClick={onRequestSignIn}
-              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-            >
-              <LogIn className="w-4 h-4" />
-              Google로 로그인하고 피드 보기
-            </button>
+          <div className="md:col-span-7 p-8 flex flex-col justify-center space-y-4">
+            <h2 className="text-xl font-semibold text-[#3D2E28]">
+              집사 커뮤니티에서 고양이 이야기를 나누세요
+            </h2>
+            <p className="text-sm text-[#6E5C54] leading-relaxed">
+              다른 집사들이 기록한 고양이의 실제 울음소리와 상황 에피소드를 듣고, 공감과 케어 경험을 나눌 수 있는 공간입니다.
+            </p>
+            <ul className="text-xs text-[#6E5C54] space-y-1.5 bg-[#FDF9F5] border border-[#EADFD4] rounded-2xl p-4">
+              <li>• 음향 분석 스튜디오나 감정 일지에서 기록한 소리를 선택적으로 공유할 수 있습니다.</li>
+              <li>• 모든 게시물은 반려묘와 보호자를 존중하는 운영 원칙에 따라 관리됩니다.</li>
+            </ul>
+            <div>
+              <button
+                type="button"
+                onClick={onRequestSignIn}
+                className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+              >
+                <LogIn className="w-4 h-4" />
+                Google로 로그인하고 피드 보기
+              </button>
+            </div>
           </div>
-        </div>
       </div>
     );
   }
@@ -239,12 +246,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             집사 소리 공유 커뮤니티
           </h1>
           <p className="text-sm text-[#6E5C54] mt-1.5">
-            고양이들의 다양한 울음소리 번역과 에피소드를 공유하고 공감을 나누는 공간입니다.
+            고양이들의 다양한 울음소리 해석과 에피소드를 공유하고 공감을 나누는 공간입니다.
           </p>
         </div>
         <span className="font-mono-tabular text-xs text-[#6E5C54] whitespace-nowrap">
           공유된 소리 {posts.length}건
         </span>
+      </div>
+
+      <div className="p-4 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] text-xs text-[#6E5C54]">
+        <strong className="text-[#3D2E28] font-medium">커뮤니티 이용 안내: </strong>
+        서로 존중하는 표현을 사용해 주세요. 스팸·상업 광고, 비방, 동물 학대 등 정책 위반 게시물은 신고 버튼을 통해 접수할 수 있으며 사전 통보 없이 제한될 수 있습니다.
       </div>
 
       {/* Share from Diary Card */}
@@ -393,7 +405,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <span>{dateStr}</span>
                     </div>
 
-                    {isAuthor && (
+                    {isAuthor ? (
                       <button
                         type="button"
                         onClick={() => void onDeletePost(post.id)}
@@ -402,8 +414,43 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReportingPostId((curr) => (curr === post.id ? null : post.id))
+                        }
+                        aria-label="게시물 신고"
+                        className="text-xs text-[#8B766C] hover:text-[#C25454] px-2 py-1 rounded-lg inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                        {reportedIds.has(post.id) ? '신고됨' : '신고'}
+                      </button>
                     )}
                   </div>
+
+                  {reportingPostId === post.id && !reportedIds.has(post.id) && (
+                    <div className="p-3 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2 text-xs">
+                      <p className="font-medium text-[#3D2E28]">이 게시물을 신고하는 이유를 선택해 주세요:</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {['스팸 · 광고', '부적절한 언어', '유해 · 학대 의심', '허위 정보'].map(
+                          (reason) => (
+                            <button
+                              key={reason}
+                              type="button"
+                              onClick={() => {
+                                setReportedIds((prev) => new Set(prev).add(post.id));
+                                setReportingPostId(null);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EADFD4] text-[#3D2E28] hover:bg-[#F9E2E2]/60"
+                            >
+                              {reason}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Translated Cat Speech */}
                   <div

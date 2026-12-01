@@ -57,6 +57,7 @@ import { SoundJournalView } from './components/SoundJournalView';
 import { AlertsAndFrequencyView } from './components/AlertsAndFrequencyView';
 import { CommunityView } from './components/CommunityView';
 import { CatProfileModal } from './components/CatProfileModal';
+import { LegalInfoView } from './components/LegalInfoView';
 
 const DEFAULT_ALERT_SETTINGS: Omit<AlertSettings, 'userId' | 'updatedAt'> = {
   dailyThreshold: 8,
@@ -127,8 +128,17 @@ const NAV_ITEMS: { key: AppTab; label: string; icon: React.ComponentType<{ class
   { key: 'community', label: '커뮤니티', icon: Users },
 ];
 
+function getInitialTab(): AppTab {
+  if (typeof window === 'undefined') return 'studio';
+  const hash = window.location.hash.replace('#', '');
+  if (hash === 'about' || hash === 'privacy' || hash === 'terms') {
+    return hash;
+  }
+  return 'studio';
+}
+
 function MainApp() {
-  const [activeTab, setActiveTab] = useState<AppTab>('studio');
+  const [activeTab, setActiveTab] = useState<AppTab>(getInitialTab);
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -161,12 +171,35 @@ function MainApp() {
     showNewTabLink: boolean;
   } | null>(null);
 
+  function navigateTab(nextTab: AppTab) {
+    setActiveTab(nextTab);
+    if (typeof window !== 'undefined') {
+      if (nextTab === 'about' || nextTab === 'privacy' || nextTab === 'terms') {
+        window.history.replaceState(null, '', `#${nextTab}`);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (window.location.hash) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+  }
+
   function showToast(msg: string) {
     setToastMsg(msg);
     window.setTimeout(() => {
       setToastMsg((curr) => (curr === msg ? null : curr));
     }, 3500);
   }
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const hash = window.location.hash.replace('#', '');
+      if (hash === 'about' || hash === 'privacy' || hash === 'terms') {
+        setActiveTab(hash);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   // 1. Auth Listener & Profile Bootstrap
   useEffect(() => {
@@ -901,7 +934,7 @@ function MainApp() {
           {/* Zone 1: Brand Wordmark (single line, no descriptor) */}
           <button
             type="button"
-            onClick={() => setActiveTab('studio')}
+            onClick={() => navigateTab('studio')}
             className="flex items-center gap-2 text-lg font-bold tracking-tight text-[#3D2E28] whitespace-nowrap shrink-0"
           >
             <svg
@@ -932,7 +965,7 @@ function MainApp() {
                 <button
                   key={item.key}
                   type="button"
-                  onClick={() => setActiveTab(item.key)}
+                  onClick={() => navigateTab(item.key)}
                   className={`py-2 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'border-[#D97757] text-[#3D2E28]'
@@ -1038,13 +1071,55 @@ function MainApp() {
             onShareLogToCommunity={handleShareLogToCommunity}
           />
         )}
+
+        {(activeTab === 'about' || activeTab === 'privacy' || activeTab === 'terms') && (
+          <LegalInfoView
+            section={activeTab}
+            onChangeSection={(nextTab) => navigateTab(nextTab)}
+          />
+        )}
       </main>
 
-      {/* Quiet Editorial Footer */}
-      <footer className="hidden md:block border-t border-[#EADFD4] py-6 mt-12">
-        <div className="max-w-6xl mx-auto px-6 flex items-center justify-between text-xs text-[#8B766C]">
-          <span>야옹번역실 · 반려묘 울음소리 감정 통역 및 케어 일지</span>
-          <span>지속적인 이상 울음이 보일 경우 수의사 상담을 권장합니다</span>
+      {/* Policy-Compliant Footer (Visible on Desktop & Mobile) */}
+      <footer className="border-t border-[#EADFD4] bg-[#FDF9F5] py-6 pb-24 md:pb-8 mt-12">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-[#6E5C54]">
+          <div className="space-y-1">
+            <p className="font-medium text-[#3D2E28]">
+              야옹번역실 · 반려묘 울음소리 음향 분석 및 케어 일지
+            </p>
+            <p>
+              본 서비스의 분석 결과는 참고 정보이며 수의학적 진단을 대체하지 않습니다. 지속적인 이상 울음 시 수의사 상담을 권장합니다.
+            </p>
+          </div>
+          <nav aria-label="사이트 정보 및 정책" className="flex flex-wrap items-center gap-4 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigateTab('about')}
+              className={`hover:text-[#3D2E28] whitespace-nowrap ${
+                activeTab === 'about' ? 'font-semibold text-[#D97757]' : ''
+              }`}
+            >
+              서비스 소개
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTab('privacy')}
+              className={`hover:text-[#3D2E28] whitespace-nowrap ${
+                activeTab === 'privacy' ? 'font-semibold text-[#D97757]' : ''
+              }`}
+            >
+              개인정보처리방침
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTab('terms')}
+              className={`hover:text-[#3D2E28] whitespace-nowrap ${
+                activeTab === 'terms' ? 'font-semibold text-[#D97757]' : ''
+              }`}
+            >
+              이용약관 · 면책고지
+            </button>
+          </nav>
         </div>
       </footer>
 
@@ -1060,7 +1135,7 @@ function MainApp() {
             <button
               key={item.key}
               type="button"
-              onClick={() => setActiveTab(item.key)}
+              onClick={() => navigateTab(item.key)}
               className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
                 active ? 'text-[#D97757]' : 'text-[#6E5C54]'
               }`}

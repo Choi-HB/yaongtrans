@@ -7,7 +7,15 @@ export type EmotionKey =
   | 'curiosity'
   | 'demand';
 
-export type AppTab = 'studio' | 'database' | 'journal' | 'alerts' | 'community';
+export type AppTab =
+  | 'studio'
+  | 'database'
+  | 'journal'
+  | 'alerts'
+  | 'community'
+  | 'about'
+  | 'privacy'
+  | 'terms';
 
 export interface VocalPattern {
   id: string;
