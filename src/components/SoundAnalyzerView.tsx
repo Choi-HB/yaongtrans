@@ -437,13 +437,16 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#2C1F1A]/75 via-[#2C1F1A]/20 to-transparent flex flex-col justify-end p-6">
+            <div className="absolute inset-0 bg-gradient-to-t from-[#2C1F1A]/85 via-[#2C1F1A]/30 to-transparent flex flex-col justify-end p-6">
               <p className="text-xs text-[#FCE8DB] mb-1">
-                음향 주파수 분석 · 데이터베이스 대조 · 행동 가이드
+                야옹번역실 · 반려묘 울음소리 감정 통역 스튜디오
               </p>
               <h1 className="text-2xl sm:text-3xl font-semibold text-white leading-tight">
                 고양이의 작은 야옹 속에 담긴 마음을 들어보세요
               </h1>
+              <p className="text-xs sm:text-sm text-[#FDF9F5]/90 mt-2 leading-relaxed">
+                울음소리를 녹음해 감정을 통역하고, 맞춤 케어 가이드·감정 일지·빈도 알림·집사 커뮤니티까지 한곳에서 관리합니다.
+              </p>
             </div>
           </div>
 
@@ -902,6 +905,52 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
           </div>
         </section>
       )}
+
+      {/* Site Introduction & Feature Overview */}
+      <section className="bg-white border border-[#EADFD4] rounded-3xl p-6 sm:p-8 space-y-6">
+        <div className="pb-4 border-b border-[#EADFD4]">
+          <h2 className="text-lg font-semibold text-[#3D2E28]">
+            야옹번역실 서비스 소개
+          </h2>
+          <p className="text-sm text-[#6E5C54] mt-1 leading-relaxed">
+            야옹번역실은 반려묘의 울음소리를 음향 주파수와 발성 패턴으로 분석해 감정과 속마음을 번역하고, 집사가 바로 실천할 수 있는 돌봄 가이드와 기록 관리를 돕는 반려묘 소통 웹 앱입니다.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
+            <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">01.</span>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">소리 분석 · 감정 통역</h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              실시간 마이크 녹음이나 오디오 파일을 올리면 주파수·억양을 분석해 고양이의 속마음과 행동 가이드를 알려줍니다.
+            </p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
+            <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">02.</span>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">8종 울음소리 기준 DB</h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              반가운 트릴, 식사 요청, 불안·경계 등 대표 고양이 발성 8종의 주파수 대역과 의미를 비교하고 기준음을 들어볼 수 있습니다.
+            </p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
+            <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">03.</span>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">감정 일지 · 빈도 알림</h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              분석 결과와 실제 녹음 소리를 날짜별로 기록해 다시 듣고, 시간대별 울음 빈도와 야간 이상 징후 알림 기준을 설정합니다.
+            </p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
+            <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">04.</span>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">집사 소리 공유 커뮤니티</h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              우리 고양이의 녹음 소리와 에피소드를 다른 집사들과 공유하고, 공감과 댓글로 따뜻한 소통을 나눌 수 있습니다.
+            </p>
+          </div>
+        </div>
+      </section>
 
       {/* How Analysis Works & Accuracy Guide */}
       <section className="bg-white border border-[#EADFD4] rounded-3xl p-6 sm:p-8 space-y-6">
