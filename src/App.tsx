@@ -128,6 +128,14 @@ const NAV_ITEMS: { key: AppTab; label: string; icon: React.ComponentType<{ class
   { key: 'community', label: '커뮤니티', icon: Users },
 ];
 
+const FAMILY_SITES: { name: string; url: string }[] = [
+  { name: '해외배경 사진찍기', url: 'https://product-bakone.pages.dev/' },
+  { name: '무료 로또 자동 생성기', url: 'https://lottograe.pages.dev/' },
+  { name: '당구연습, AI와 맞대결', url: 'https://billiards-efv.pages.dev/' },
+  { name: '서울전통시장 구경하기', url: 'https://seoulmarket-es1.pages.dev/' },
+  { name: 'AI진단 퍼스널컬러', url: 'https://personalcolor-ao0.pages.dev/' },
+];
+
 function getInitialTab(): AppTab {
   if (typeof window === 'undefined') return 'studio';
   const hash = window.location.hash.replace('#', '');
@@ -1080,46 +1088,67 @@ function MainApp() {
         )}
       </main>
 
-      {/* Policy-Compliant Footer (Visible on Desktop & Mobile) */}
+      {/* Policy-Compliant Footer & Family Sites (Visible on Desktop & Mobile) */}
       <footer className="border-t border-[#EADFD4] bg-[#FDF9F5] py-6 pb-24 md:pb-8 mt-12">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-[#6E5C54]">
-          <div className="space-y-1">
-            <p className="font-medium text-[#3D2E28]">
-              야옹번역실 · 반려묘 울음소리 음향 분석 및 케어 일지
-            </p>
-            <p>
-              본 서비스의 분석 결과는 참고 정보이며 수의학적 진단을 대체하지 않습니다. 지속적인 이상 울음 시 수의사 상담을 권장합니다.
-            </p>
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-5 text-xs text-[#6E5C54]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="font-medium text-[#3D2E28]">
+                야옹번역실 · 반려묘 울음소리 음향 분석 및 케어 일지
+              </p>
+              <p>
+                본 서비스의 분석 결과는 참고 정보이며 수의학적 진단을 대체하지 않습니다. 지속적인 이상 울음 시 수의사 상담을 권장합니다.
+              </p>
+            </div>
+            <nav aria-label="사이트 정보 및 정책" className="flex flex-wrap items-center gap-4 shrink-0">
+              <button
+                type="button"
+                onClick={() => navigateTab('about')}
+                className={`hover:text-[#3D2E28] whitespace-nowrap ${
+                  activeTab === 'about' ? 'font-semibold text-[#D97757]' : ''
+                }`}
+              >
+                서비스 소개
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTab('privacy')}
+                className={`hover:text-[#3D2E28] whitespace-nowrap ${
+                  activeTab === 'privacy' ? 'font-semibold text-[#D97757]' : ''
+                }`}
+              >
+                개인정보처리방침
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTab('terms')}
+                className={`hover:text-[#3D2E28] whitespace-nowrap ${
+                  activeTab === 'terms' ? 'font-semibold text-[#D97757]' : ''
+                }`}
+              >
+                이용약관 · 면책고지
+              </button>
+            </nav>
           </div>
-          <nav aria-label="사이트 정보 및 정책" className="flex flex-wrap items-center gap-4 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigateTab('about')}
-              className={`hover:text-[#3D2E28] whitespace-nowrap ${
-                activeTab === 'about' ? 'font-semibold text-[#D97757]' : ''
-              }`}
-            >
-              서비스 소개
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateTab('privacy')}
-              className={`hover:text-[#3D2E28] whitespace-nowrap ${
-                activeTab === 'privacy' ? 'font-semibold text-[#D97757]' : ''
-              }`}
-            >
-              개인정보처리방침
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateTab('terms')}
-              className={`hover:text-[#3D2E28] whitespace-nowrap ${
-                activeTab === 'terms' ? 'font-semibold text-[#D97757]' : ''
-              }`}
-            >
-              이용약관 · 면책고지
-            </button>
-          </nav>
+
+          <div className="pt-4 border-t border-[#EADFD4] flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4">
+            <span className="font-medium text-[#3D2E28] whitespace-nowrap shrink-0">
+              추천 패밀리 사이트
+            </span>
+            <nav aria-label="추천 패밀리 사이트" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              {FAMILY_SITES.map((site) => (
+                <a
+                  key={site.url}
+                  href={site.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#6E5C54] hover:text-[#D97757] underline-offset-4 hover:underline transition-colors whitespace-nowrap"
+                >
+                  {site.name}
+                </a>
+              ))}
+            </nav>
+          </div>
         </div>
       </footer>
 
