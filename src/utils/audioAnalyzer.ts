@@ -156,7 +156,8 @@ function computeSpectralBands(data: Float32Array, sampleRate: number, bandCount:
 }
 
 /**
- * Encodes any AudioBuffer into a clean 16kHz mono PCM WAV Blob.
+ * Encodes any AudioBuffer into a clean 16kHz mono PCM WAV Blob using averaged downsampling
+ * to prevent high-frequency aliasing or clicking artifacts.
  */
 export function encodeWavFromAudioBuffer(audioBuffer: AudioBuffer): Blob {
   const numChannels = 1;
@@ -167,9 +168,21 @@ export function encodeWavFromAudioBuffer(audioBuffer: AudioBuffer): Blob {
   const targetLength = Math.min(maxSamples, Math.max(1600, Math.floor(source.length / ratio)));
   const samples = new Float32Array(targetLength);
 
-  for (let i = 0; i < targetLength; i++) {
-    const srcIdx = Math.min(source.length - 1, Math.floor(i * ratio));
-    samples[i] = source[srcIdx];
+  if (ratio <= 1.01) {
+    const copyLen = Math.min(source.length, targetLength);
+    for (let i = 0; i < copyLen; i++) {
+      samples[i] = source[i];
+    }
+  } else {
+    for (let i = 0; i < targetLength; i++) {
+      const startIdx = Math.floor(i * ratio);
+      const endIdx = Math.min(source.length, Math.max(startIdx + 1, Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      for (let j = startIdx; j < endIdx; j++) {
+        sum += source[j];
+      }
+      samples[i] = sum / (endIdx - startIdx);
+    }
   }
 
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -221,9 +234,8 @@ export function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /**
- * Synthesizes a realistic acoustic feline vocalization WAV Blob using Web Audio
- * OfflineAudioContext (formant filter + pitch contour) so guardians can test the
- * full DSP + Gemini database analysis pipeline even when their cat is asleep.
+ * Synthesizes a smooth multi-harmonic feline vocalization WAV Blob using Web Audio
+ * OfflineAudioContext without mid-note amplitude discontinuities or clicks.
  */
 export async function synthesizeCatSampleWav(pattern: VocalPattern): Promise<Blob> {
   const sampleRate = 16000;
@@ -234,44 +246,62 @@ export async function synthesizeCatSampleWav(pattern: VocalPattern): Promise<Blo
   const pulseDur = duration / pulses;
 
   for (let p = 0; p < pulses; p++) {
-    const t0 = p * pulseDur;
-    const tEnd = t0 + pulseDur * 0.88;
-    const tMid = t0 + (tEnd - t0) * 0.42;
+    const t0 = p * pulseDur + 0.01;
+    const activeDur = Math.max(0.12, pulseDur * 0.86);
+    const tEnd = t0 + activeDur;
+    const tPeak = t0 + activeDur * 0.38;
+    const attackEnd = Math.min(tPeak, t0 + Math.min(0.07, activeDur * 0.25));
+    const releaseStart = Math.max(attackEnd + 0.01, tEnd - Math.min(0.12, activeDur * 0.35));
 
-    const osc = offline.createOscillator();
-    osc.type = pattern.id === 'content_purr' ? 'sawtooth' : 'triangle';
-    osc.frequency.setValueAtTime(startHz, t0);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(30, peakHz), tMid);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(30, endHz), tEnd);
+    // Fundamental + 2nd harmonic for warm vocal tract timbre without harsh aliasing
+    const osc1 = offline.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(Math.max(30, startHz), t0);
+    osc1.frequency.exponentialRampToValueAtTime(Math.max(30, peakHz), tPeak);
+    osc1.frequency.exponentialRampToValueAtTime(Math.max(30, endHz), tEnd);
+
+    const osc2 = offline.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(Math.max(60, startHz * 2), t0);
+    osc2.frequency.exponentialRampToValueAtTime(Math.max(60, peakHz * 2), tPeak);
+    osc2.frequency.exponentialRampToValueAtTime(Math.max(60, endHz * 2), tEnd);
+
+    const osc2Gain = offline.createGain();
+    osc2Gain.gain.value = pattern.id === 'content_purr' ? 0.35 : 0.28;
 
     // Subtle vibrato / trill modulation
     const lfo = offline.createOscillator();
     const lfoGain = offline.createGain();
     lfo.frequency.value = modulationHz;
-    lfoGain.gain.value = pattern.id === 'content_purr' ? 14 : 22;
+    lfoGain.gain.value = pattern.id === 'content_purr' ? 10 : 16;
     lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
+    lfoGain.connect(osc1.frequency);
 
-    // Formant bandpass filter for natural vocal tract resonance
+    // Warm lowpass vocal formant filter
     const filter = offline.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(Math.min(2400, peakHz * 1.45), t0);
-    filter.Q.value = pattern.id === 'content_purr' ? 1.4 : 2.6;
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.min(3600, Math.max(320, peakHz * 2.4)), t0);
+    filter.Q.value = pattern.id === 'content_purr' ? 1.0 : 1.8;
 
+    // Strictly continuous envelope (0 -> peak -> hold -> 0) with zero clicks
     const amp = offline.createGain();
-    amp.gain.setValueAtTime(0.001, t0);
-    amp.gain.linearRampToValueAtTime(0.45, t0 + 0.08);
-    amp.gain.setValueAtTime(0.4, tMid);
-    amp.gain.exponentialRampToValueAtTime(0.001, tEnd);
+    amp.gain.setValueAtTime(0.0001, t0);
+    amp.gain.linearRampToValueAtTime(0.42, attackEnd);
+    amp.gain.setValueAtTime(0.42, releaseStart);
+    amp.gain.exponentialRampToValueAtTime(0.0001, tEnd);
 
-    osc.connect(filter);
+    osc1.connect(filter);
+    osc2.connect(osc2Gain);
+    osc2Gain.connect(filter);
     filter.connect(amp);
     amp.connect(offline.destination);
 
-    osc.start(t0);
+    osc1.start(t0);
+    osc2.start(t0);
     lfo.start(t0);
-    osc.stop(tEnd + 0.02);
-    lfo.stop(tEnd + 0.02);
+    osc1.stop(tEnd + 0.01);
+    osc2.stop(tEnd + 0.01);
+    lfo.stop(tEnd + 0.01);
   }
 
   const rendered = await offline.startRendering();

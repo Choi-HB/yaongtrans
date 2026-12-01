@@ -130,8 +130,9 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
         },
       });
       streamRef.current = stream;
@@ -356,7 +357,7 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
         URL.revokeObjectURL(result.audioUrl);
       }
 
-      const audioUrl = URL.createObjectURL(uploadBlob);
+      const audioUrl = URL.createObjectURL(rawBlob);
       const parsedResult = payload as unknown as Omit<
         AnalysisResult,
         'acoustics' | 'audioUrl' | 'contextTag' | 'catName'
@@ -898,6 +899,60 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
           </div>
         </section>
       )}
+
+      {/* How Analysis Works & Accuracy Guide */}
+      <section className="bg-white border border-[#EADFD4] rounded-3xl p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[#EADFD4]">
+          <div>
+            <h2 className="text-lg font-semibold text-[#3D2E28]">
+              고양이 소리 분석 원리 및 정확도 안내
+            </h2>
+            <p className="text-sm text-[#6E5C54] mt-1">
+              실측 음향 수치 추출, 발성 판별, 8종 기준 데이터베이스 대조를 순서대로 거쳐 감정을 해석합니다.
+            </p>
+          </div>
+          <span className="font-mono-tabular text-xs text-[#8B766C] whitespace-nowrap">
+            권장 녹음 길이 1–5초
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
+            <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">01.</span>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">
+              음향 주파수 · 파형 측정
+            </h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              녹음된 소리를 16kHz 표준 음원으로 정리한 뒤, 주 주파수(Hz), 음높이 변화 폭, 발성 길이, 음량 에너지(RMS)와 16개 주파수 대역 분포를 직접 계산합니다.
+            </p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
+            <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">02.</span>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">
+              실제 고양이 발성 판별
+            </h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              오디오 파형과 실측 수치를 함께 확인해 실제 고양이 울음소리인지, 사람의 말소리나 생활 소음·무음인지를 먼저 구분하여 안내합니다.
+            </p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2">
+            <span className="font-mono-tabular text-xs font-semibold text-[#D97757]">03.</span>
+            <h3 className="text-sm font-semibold text-[#3D2E28]">
+              8종 데이터베이스 대조
+            </h3>
+            <p className="text-xs text-[#6E5C54] leading-relaxed">
+              실측된 음향 특징과 집사가 선택한 현재 상황(식사 전, 놀이 중, 새벽 등)을 8가지 대표 고양이 발성 기준과 비교해 맞춤 행동 가이드를 제공합니다.
+            </p>
+          </div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-[#FCE8DB]/55 border border-[#F2C9B2] text-xs sm:text-sm text-[#5C3D2E] leading-relaxed">
+          <strong className="font-semibold text-[#3D2E28]">더 정확하게 측정하는 방법: </strong>
+          TV나 가전제품 소음이 적은 실내에서 고양이와 30–50cm 거리로 녹음할수록 주파수·억양 판별이 정확해집니다. 고양이마다 타고난 음역대가 다르므로 해석 결과는 일상 소통 참고용으로 활용해 주시고, 지속적인 이상 울음이 보일 경우 수의사 상담을 권장합니다.
+        </div>
+      </section>
     </div>
   );
 };
