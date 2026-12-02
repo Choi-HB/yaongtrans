@@ -1,7 +1,10 @@
-User-agent: Mediapartners-Google
+User-agent: *
 Allow: /
 
-User-agent: *
+User-agent: Yeti
+Allow: /
+
+User-agent: Mediapartners-Google
 Allow: /
 
 Sitemap: https://yaongtrans.pages.dev/sitemap.xml
