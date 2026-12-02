@@ -244,6 +244,9 @@ export const LegalInfoView: React.FC<LegalInfoViewProps> = ({
               </button>
               을 참고해 주세요.
             </p>
+            <p className="text-xs text-[#6E5C54] pt-2">
+              기준 울음소리 음원 출처: Wikimedia Commons (Public Domain, CC0, CC BY-SA 3.0 / 4.0 — Felis silvestris catus meows, Siamese Cat 01 등).
+            </p>
           </section>
         </article>
       )}

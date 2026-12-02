@@ -86,6 +86,7 @@ export const CAT_VOCAL_DATABASE: VocalPattern[] = [
     pastelBorder: '#F2C9B2',
     accentHex: '#D97757',
     imageUrl: '/src/assets/images/cat_emotion_happy_1796031620608.jpg',
+    sampleMp3Url: '/sounds/greeting_chirrup.mp3?v=real4',
     synthProfile: {
       startHz: 540,
       peakHz: 860,
@@ -116,6 +117,7 @@ export const CAT_VOCAL_DATABASE: VocalPattern[] = [
     pastelBorder: '#EEDB9E',
     accentHex: '#C58B2A',
     imageUrl: '/src/assets/images/cat_emotion_hungry_1796031620933.jpg',
+    sampleMp3Url: '/sounds/food_solicitation.mp3?v=real4',
     synthProfile: {
       startHz: 410,
       peakHz: 680,
@@ -146,6 +148,7 @@ export const CAT_VOCAL_DATABASE: VocalPattern[] = [
     pastelBorder: '#F2C9B2',
     accentHex: '#D97757',
     imageUrl: '/src/assets/images/cat_hero_studio_1796031619599.jpg',
+    sampleMp3Url: '/sounds/content_purr.mp3?v=real4',
     synthProfile: {
       startHz: 62,
       peakHz: 74,
@@ -176,6 +179,7 @@ export const CAT_VOCAL_DATABASE: VocalPattern[] = [
     pastelBorder: '#BFD9C6',
     accentHex: '#4E8B63',
     imageUrl: '/src/assets/images/cat_community_calico_1796031621708.jpg',
+    sampleMp3Url: '/sounds/playful_trill.mp3?v=real4',
     synthProfile: {
       startHz: 510,
       peakHz: 830,
@@ -206,6 +210,7 @@ export const CAT_VOCAL_DATABASE: VocalPattern[] = [
     pastelBorder: '#D4C7E3',
     accentHex: '#7A6396',
     imageUrl: '/src/assets/images/cat_emotion_anxious_1796031621992.jpg',
+    sampleMp3Url: '/sounds/anxious_yowl.mp3?v=real4',
     synthProfile: {
       startHz: 390,
       peakHz: 430,
@@ -235,6 +240,7 @@ export const CAT_VOCAL_DATABASE: VocalPattern[] = [
     pastelBg: '#E7F0F5',
     pastelBorder: '#C3D7E3',
     accentHex: '#4C7A94',
+    sampleMp3Url: '/sounds/hunting_chatter.mp3?v=real4',
     synthProfile: {
       startHz: 880,
       peakHz: 1320,
@@ -264,6 +270,7 @@ export const CAT_VOCAL_DATABASE: VocalPattern[] = [
     pastelBg: '#F9E2E2',
     pastelBorder: '#EAC0C0',
     accentHex: '#C25454',
+    sampleMp3Url: '/sounds/distress_cry.mp3?v=real4',
     synthProfile: {
       startHz: 780,
       peakHz: 1180,
@@ -293,6 +300,7 @@ export const CAT_VOCAL_DATABASE: VocalPattern[] = [
     pastelBg: '#F6E8DE',
     pastelBorder: '#E4C8B6',
     accentHex: '#B66A4A',
+    sampleMp3Url: '/sounds/door_demand.mp3?v=real4',
     synthProfile: {
       startHz: 460,
       peakHz: 740,

@@ -28,9 +28,9 @@ import {
 import {
   blobToBase64,
   encodeAudioForStorage,
+  fetchPatternAudioBlob,
   playPatternPreview,
   prepareAudioForAnalysis,
-  synthesizeCatSampleWav,
 } from '../utils/audioAnalyzer';
 
 interface SoundAnalyzerViewProps {
@@ -339,9 +339,9 @@ export const SoundAnalyzerView: React.FC<SoundAnalyzerViewProps> = ({
     try {
       setIsAnalyzing(true);
       setAnalysisProgress(15);
-      setAnalysisStepText('샘플 고양이 울음 음원을 준비하는 중...');
-      const wavBlob = await synthesizeCatSampleWav(pattern);
-      await processAndAnalyzeBlob(wavBlob);
+      setAnalysisStepText('상황별 고양이 울음 MP3 음원을 불러오는 중...');
+      const sampleBlob = await fetchPatternAudioBlob(pattern);
+      await processAndAnalyzeBlob(sampleBlob);
     } catch (err) {
       setIsAnalyzing(false);
       setAnalysisProgress(0);

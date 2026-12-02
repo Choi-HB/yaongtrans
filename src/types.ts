@@ -15,7 +15,8 @@ export type AppTab =
   | 'community'
   | 'about'
   | 'privacy'
-  | 'terms';
+  | 'terms'
+  | 'promo';
 
 export interface VocalPattern {
   id: string;
@@ -34,6 +35,7 @@ export interface VocalPattern {
   pastelBorder: string;
   accentHex: string;
   imageUrl?: string;
+  sampleMp3Url?: string;
   synthProfile: {
     startHz: number;
     peakHz: number;

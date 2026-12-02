@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { Volume2, Play, AudioWaveform } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Volume2, Play, AudioWaveform, Download } from 'lucide-react';
 import type { EmotionKey, VocalPattern } from '../types';
 import { CAT_VOCAL_DATABASE, EMOTION_STYLES } from '../data/catVocalDatabase';
-import { playPatternPreview } from '../utils/audioAnalyzer';
+import { fetchPatternAudioBlob, playPatternPreview } from '../utils/audioAnalyzer';
 
 interface VocalDatabaseViewProps {
   onTestPatternInStudio: (pattern: VocalPattern) => void;
@@ -24,6 +24,18 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
 }) => {
   const [filter, setFilter] = useState<'all' | EmotionKey>('all');
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [downloadingAll, setDownloadingAll] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (activeAudioRef.current) {
+        activeAudioRef.current.pause();
+        activeAudioRef.current = null;
+      }
+    };
+  }, []);
 
   const filteredPatterns = useMemo(() => {
     if (filter === 'all') return CAT_VOCAL_DATABASE;
@@ -31,13 +43,61 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
   }, [filter]);
 
   async function handlePreview(pattern: VocalPattern) {
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current = null;
+    }
+    if (playingId === pattern.id) {
+      setPlayingId(null);
+      return;
+    }
     setPlayingId(pattern.id);
     try {
-      await playPatternPreview(pattern);
-    } finally {
-      window.setTimeout(() => {
+      const audio = await playPatternPreview(pattern, () => {
         setPlayingId((prev) => (prev === pattern.id ? null : prev));
-      }, Math.round(pattern.synthProfile.durationSec * 1000));
+        if (activeAudioRef.current === audio) {
+          activeAudioRef.current = null;
+        }
+      });
+      activeAudioRef.current = audio;
+    } catch {
+      setPlayingId((prev) => (prev === pattern.id ? null : prev));
+    }
+  }
+
+  function triggerBlobDownload(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  async function handleDownloadSingleMp3(pattern: VocalPattern) {
+    if (downloadingId === pattern.id) return;
+    setDownloadingId(pattern.id);
+    try {
+      const blob = await fetchPatternAudioBlob(pattern);
+      triggerBlobDownload(blob, `${pattern.id}.mp3`);
+    } finally {
+      setDownloadingId((prev) => (prev === pattern.id ? null : prev));
+    }
+  }
+
+  async function handleDownloadAllMp3() {
+    if (downloadingAll) return;
+    setDownloadingAll(true);
+    try {
+      for (const pattern of CAT_VOCAL_DATABASE) {
+        const blob = await fetchPatternAudioBlob(pattern);
+        triggerBlobDownload(blob, `${pattern.id}.mp3`);
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    } finally {
+      setDownloadingAll(false);
     }
   }
 
@@ -49,12 +109,23 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
             고양이 울음소리 비교 데이터베이스
           </h1>
           <p className="text-sm text-[#6E5C54] mt-1.5 max-w-2xl">
-            녹음된 소리의 주파수(Hz), 지속 시간, 억양 리듬과 대조되는 8가지 대표 반려묘 발성 기준입니다.
+            녹음된 소리의 주파수(Hz), 지속 시간, 억양 리듬과 대조되는 8가지 대표 반려묘 발성 기준과 상황별 MP3 음원입니다.
           </p>
         </div>
-        <span className="font-mono-tabular text-xs text-[#6E5C54] whitespace-nowrap">
-          등록 기준 패턴 {filteredPatterns.length}종 / 총 {CAT_VOCAL_DATABASE.length}종
-        </span>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <span className="font-mono-tabular text-xs text-[#6E5C54] whitespace-nowrap">
+            등록 기준 패턴 {filteredPatterns.length}종 / 총 {CAT_VOCAL_DATABASE.length}종
+          </span>
+          <button
+            type="button"
+            disabled={downloadingAll}
+            onClick={() => void handleDownloadAllMp3()}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-[#F7EFE7] border border-[#EADFD4] text-xs font-medium text-[#3D2E28] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5 text-[#D97757]" />
+            {downloadingAll ? 'MP3 저장 중...' : '8종 MP3 한 번에 받기'}
+          </button>
+        </div>
       </div>
 
       {/* Filter Bar (Interactive Buttons) */}
@@ -161,14 +232,28 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
               </div>
 
               <div className="px-6 py-4 bg-[#FDF9F5] border-t border-[#EADFD4] flex flex-wrap items-center justify-between gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => void handlePreview(pattern)}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#EADFD4] text-xs font-medium text-[#3D2E28] hover:bg-[#F7EFE7] flex items-center gap-2 transition-colors whitespace-nowrap"
-                >
-                  <Volume2 className="w-4 h-4 text-[#D97757]" />
-                  {isPlaying ? '재생 중...' : '기준 소리 듣기'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handlePreview(pattern)}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#EADFD4] text-xs font-medium text-[#3D2E28] hover:bg-[#F7EFE7] flex items-center gap-2 transition-colors whitespace-nowrap"
+                  >
+                    <Volume2 className="w-4 h-4 text-[#D97757]" />
+                    {isPlaying ? '재생 중 (중지)' : '소리 듣기'}
+                  </button>
+
+                  {pattern.sampleMp3Url && (
+                    <button
+                      type="button"
+                      disabled={downloadingId === pattern.id}
+                      onClick={() => void handleDownloadSingleMp3(pattern)}
+                      className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white border border-[#EADFD4] text-xs font-medium text-[#6E5C54] hover:text-[#3D2E28] hover:bg-[#F7EFE7] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {downloadingId === pattern.id ? '저장 중...' : 'MP3 저장'}
+                    </button>
+                  )}
+                </div>
 
                 <button
                   type="button"
@@ -176,7 +261,7 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
                   className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <Play className="w-3.5 h-3.5" />
-                  이 패턴으로 분석 테스트
+                  분석 테스트
                 </button>
               </div>
             </article>

@@ -58,6 +58,7 @@ import { AlertsAndFrequencyView } from './components/AlertsAndFrequencyView';
 import { CommunityView } from './components/CommunityView';
 import { CatProfileModal } from './components/CatProfileModal';
 import { LegalInfoView } from './components/LegalInfoView';
+import { PromoVideoStudioView } from './components/PromoVideoStudioView';
 
 const DEFAULT_ALERT_SETTINGS: Omit<AlertSettings, 'userId' | 'updatedAt'> = {
   dailyThreshold: 8,
@@ -139,7 +140,7 @@ const FAMILY_SITES: { name: string; url: string }[] = [
 function getInitialTab(): AppTab {
   if (typeof window === 'undefined') return 'studio';
   const hash = window.location.hash.replace('#', '');
-  if (hash === 'about' || hash === 'privacy' || hash === 'terms') {
+  if (hash === 'about' || hash === 'privacy' || hash === 'terms' || hash === 'promo') {
     return hash;
   }
   return 'studio';
@@ -182,7 +183,7 @@ function MainApp() {
   function navigateTab(nextTab: AppTab) {
     setActiveTab(nextTab);
     if (typeof window !== 'undefined') {
-      if (nextTab === 'about' || nextTab === 'privacy' || nextTab === 'terms') {
+      if (nextTab === 'about' || nextTab === 'privacy' || nextTab === 'terms' || nextTab === 'promo') {
         window.history.replaceState(null, '', `#${nextTab}`);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else if (window.location.hash) {
@@ -201,7 +202,7 @@ function MainApp() {
   useEffect(() => {
     const onHashChange = () => {
       const hash = window.location.hash.replace('#', '');
-      if (hash === 'about' || hash === 'privacy' || hash === 'terms') {
+      if (hash === 'about' || hash === 'privacy' || hash === 'terms' || hash === 'promo') {
         setActiveTab(hash);
       }
     };
@@ -1086,6 +1087,8 @@ function MainApp() {
             onChangeSection={(nextTab) => navigateTab(nextTab)}
           />
         )}
+
+        {activeTab === 'promo' && <PromoVideoStudioView />}
       </main>
 
       {/* Policy-Compliant Footer & Family Sites (Visible on Desktop & Mobile) */}
@@ -1127,6 +1130,15 @@ function MainApp() {
                 }`}
               >
                 이용약관 · 면책고지
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTab('promo')}
+                className={`hover:text-[#3D2E28] whitespace-nowrap ${
+                  activeTab === 'promo' ? 'font-semibold text-[#D97757]' : ''
+                }`}
+              >
+                5컷 홍보 스튜디오
               </button>
             </nav>
           </div>

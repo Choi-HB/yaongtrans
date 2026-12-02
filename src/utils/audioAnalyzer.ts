@@ -497,20 +497,117 @@ export async function encodeAudioForStorage(rawBlob: Blob): Promise<string | und
   return undefined;
 }
 
-/**
- * Plays a short acoustic preview of any database vocal pattern using Web Audio.
- */
-export async function playPatternPreview(pattern: VocalPattern): Promise<void> {
-  const wavBlob = await synthesizeCatSampleWav(pattern);
-  const url = URL.createObjectURL(wavBlob);
-  const audio = new Audio(url);
-  audio.onended = () => URL.revokeObjectURL(url);
-  await audio.play();
+const patternAudioBlobCache = new Map<string, Blob>();
+
+function base64ToMp3Blob(base64: string): Blob {
+  const binaryStr = atob(base64);
+  const bytes = new Uint8Array(binaryStr.length);
+  for (let i = 0; i < binaryStr.length; i++) {
+    bytes[i] = binaryStr.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: 'audio/mpeg' });
 }
 
 /**
- * Plays saved recorded audio if present; otherwise falls back to database pattern preview.
- * Returns the active HTMLAudioElement so callers can stop or track playback completion.
+ * Resolves the situational cat vocalization MP3 Blob from memory cache,
+ * embedded MP3 bundle (zero-403), or network fetch, falling back to Web Audio
+ * synthesis only if unavailable.
+ */
+export async function fetchPatternAudioBlob(pattern: VocalPattern): Promise<Blob> {
+  const cached = patternAudioBlobCache.get(pattern.id);
+  if (cached) {
+    return cached;
+  }
+
+  try {
+    const { EMBEDDED_CAT_SOUNDS_BASE64 } = await import('../data/embeddedCatSounds');
+    const b64 = EMBEDDED_CAT_SOUNDS_BASE64[pattern.id];
+    if (b64) {
+      const mp3Blob = base64ToMp3Blob(b64);
+      patternAudioBlobCache.set(pattern.id, mp3Blob);
+      return mp3Blob;
+    }
+  } catch {
+    // Fall back to network fetch below
+  }
+
+  if (pattern.sampleMp3Url) {
+    try {
+      const res = await fetch(pattern.sampleMp3Url, {
+        credentials: 'include',
+        cache: 'default',
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 256 && !blob.type.includes('text/html')) {
+          const mp3Blob = blob.type ? blob : new Blob([blob], { type: 'audio/mpeg' });
+          patternAudioBlobCache.set(pattern.id, mp3Blob);
+          return mp3Blob;
+        }
+      }
+    } catch {
+      // Fall back to local synthesis below
+    }
+  }
+  return synthesizeCatSampleWav(pattern);
+}
+
+/**
+ * Plays a short acoustic preview of any database vocal pattern using its situational MP3
+ * (with embedded MP3 Blob fallback and Web Audio WAV fallback).
+ */
+export async function playPatternPreview(
+  pattern: VocalPattern,
+  onEnded?: () => void
+): Promise<HTMLAudioElement> {
+  const cached = patternAudioBlobCache.get(pattern.id);
+  if (cached) {
+    const url = URL.createObjectURL(cached);
+    const audio = new Audio(url);
+    audio.onended = () => {
+      URL.revokeObjectURL(url);
+      onEnded?.();
+    };
+    audio.onerror = () => {
+      URL.revokeObjectURL(url);
+      onEnded?.();
+    };
+    await audio.play();
+    return audio;
+  }
+
+  if (pattern.sampleMp3Url) {
+    try {
+      const audio = new Audio(pattern.sampleMp3Url);
+      if (onEnded) {
+        audio.onended = onEnded;
+        audio.onerror = onEnded;
+      }
+      await audio.play();
+      return audio;
+    } catch {
+      // Fall back to embedded MP3 / synthesized WAV if direct URL playback fails
+    }
+  }
+
+  const audioBlob = await fetchPatternAudioBlob(pattern);
+  const url = URL.createObjectURL(audioBlob);
+  const audio = new Audio(url);
+  audio.onended = () => {
+    URL.revokeObjectURL(url);
+    onEnded?.();
+  };
+  audio.onerror = () => {
+    URL.revokeObjectURL(url);
+    onEnded?.();
+  };
+  await audio.play();
+  return audio;
+}
+
+/**
+ * Plays saved recorded audio if present; otherwise plays the pattern's situational MP3
+ * (with Web Audio WAV fallback). Returns the active HTMLAudioElement.
  */
 export async function playSavedOrPatternAudio(
   audioDataUrl: string | undefined,
@@ -527,17 +624,5 @@ export async function playSavedOrPatternAudio(
     return audio;
   }
 
-  const wavBlob = await synthesizeCatSampleWav(pattern);
-  const url = URL.createObjectURL(wavBlob);
-  const audio = new Audio(url);
-  audio.onended = () => {
-    URL.revokeObjectURL(url);
-    onEnded?.();
-  };
-  audio.onerror = () => {
-    URL.revokeObjectURL(url);
-    onEnded?.();
-  };
-  await audio.play();
-  return audio;
+  return playPatternPreview(pattern, onEnded);
 }
