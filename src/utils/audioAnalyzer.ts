@@ -1,4 +1,5 @@
 import type { AcousticFeatures, VocalPattern } from '../types';
+import { EMBEDDED_CAT_SOUNDS_BASE64 } from '../data/embeddedCatSounds';
 
 /**
  * Decodes an audio Blob using Web Audio API and extracts acoustic metrics:
@@ -498,37 +499,58 @@ export async function encodeAudioForStorage(rawBlob: Blob): Promise<string | und
 }
 
 const patternAudioBlobCache = new Map<string, Blob>();
+const patternAudioBytesCache = new Map<string, Uint8Array>();
 
-function base64ToMp3Blob(base64: string): Blob {
+function decodeBase64ToBytes(base64: string): Uint8Array {
   const binaryStr = atob(base64);
   const bytes = new Uint8Array(binaryStr.length);
   for (let i = 0; i < binaryStr.length; i++) {
     bytes[i] = binaryStr.charCodeAt(i);
   }
-  return new Blob([bytes], { type: 'audio/mpeg' });
+  return bytes;
 }
 
 /**
- * Resolves the situational cat vocalization MP3 Blob from memory cache,
- * embedded MP3 bundle (zero-403), or network fetch, falling back to Web Audio
+ * Synchronously returns the raw MP3 bytes for a built-in vocal pattern.
+ */
+export function getPatternMp3BytesSync(patternId: string): Uint8Array | null {
+  const cached = patternAudioBytesCache.get(patternId);
+  if (cached) return cached;
+
+  const b64 = EMBEDDED_CAT_SOUNDS_BASE64[patternId];
+  if (!b64) return null;
+
+  const bytes = decodeBase64ToBytes(b64);
+  patternAudioBytesCache.set(patternId, bytes);
+  return bytes;
+}
+
+/**
+ * Synchronously returns a valid audio/mpeg Blob for a built-in vocal pattern.
+ */
+export function getPatternMp3BlobSync(patternId: string): Blob | null {
+  const cached = patternAudioBlobCache.get(patternId);
+  if (cached) return cached;
+
+  const bytes = getPatternMp3BytesSync(patternId);
+  if (!bytes) return null;
+
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const mp3Blob = new Blob([copy.buffer], { type: 'audio/mpeg' });
+  patternAudioBlobCache.set(patternId, mp3Blob);
+  return mp3Blob;
+}
+
+/**
+ * Resolves the situational cat vocalization MP3 Blob from synchronous embedded
+ * MP3 bytes, memory cache, or network fetch, falling back to Web Audio
  * synthesis only if unavailable.
  */
 export async function fetchPatternAudioBlob(pattern: VocalPattern): Promise<Blob> {
-  const cached = patternAudioBlobCache.get(pattern.id);
-  if (cached) {
-    return cached;
-  }
-
-  try {
-    const { EMBEDDED_CAT_SOUNDS_BASE64 } = await import('../data/embeddedCatSounds');
-    const b64 = EMBEDDED_CAT_SOUNDS_BASE64[pattern.id];
-    if (b64) {
-      const mp3Blob = base64ToMp3Blob(b64);
-      patternAudioBlobCache.set(pattern.id, mp3Blob);
-      return mp3Blob;
-    }
-  } catch {
-    // Fall back to network fetch below
+  const syncBlob = getPatternMp3BlobSync(pattern.id);
+  if (syncBlob) {
+    return syncBlob;
   }
 
   if (pattern.sampleMp3Url) {
@@ -554,15 +576,15 @@ export async function fetchPatternAudioBlob(pattern: VocalPattern): Promise<Blob
 
 /**
  * Plays a short acoustic preview of any database vocal pattern using its situational MP3
- * (with embedded MP3 Blob fallback and Web Audio WAV fallback).
+ * (synchronously via embedded MP3 Blob, with URL and Web Audio WAV fallback).
  */
 export async function playPatternPreview(
   pattern: VocalPattern,
   onEnded?: () => void
 ): Promise<HTMLAudioElement> {
-  const cached = patternAudioBlobCache.get(pattern.id);
-  if (cached) {
-    const url = URL.createObjectURL(cached);
+  const syncBlob = getPatternMp3BlobSync(pattern.id);
+  if (syncBlob) {
+    const url = URL.createObjectURL(syncBlob);
     const audio = new Audio(url);
     audio.onended = () => {
       URL.revokeObjectURL(url);
@@ -586,7 +608,7 @@ export async function playPatternPreview(
       await audio.play();
       return audio;
     } catch {
-      // Fall back to embedded MP3 / synthesized WAV if direct URL playback fails
+      // Fall back to synthesized WAV if direct URL playback fails
     }
   }
 

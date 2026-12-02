@@ -2,7 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Volume2, Play, AudioWaveform, Download } from 'lucide-react';
 import type { EmotionKey, VocalPattern } from '../types';
 import { CAT_VOCAL_DATABASE, EMOTION_STYLES } from '../data/catVocalDatabase';
-import { fetchPatternAudioBlob, playPatternPreview } from '../utils/audioAnalyzer';
+import {
+  fetchPatternAudioBlob,
+  getPatternMp3BlobSync,
+  getPatternMp3BytesSync,
+  playPatternPreview,
+} from '../utils/audioAnalyzer';
+import { buildStoreZipBlob } from '../utils/zipBuilder';
 
 interface VocalDatabaseViewProps {
   onTestPatternInStudio: (pattern: VocalPattern) => void;
@@ -73,32 +79,59 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
-  async function handleDownloadSingleMp3(pattern: VocalPattern) {
+  function handleDownloadSingleMp3(pattern: VocalPattern) {
     if (downloadingId === pattern.id) return;
-    setDownloadingId(pattern.id);
-    try {
-      const blob = await fetchPatternAudioBlob(pattern);
-      triggerBlobDownload(blob, `${pattern.id}.mp3`);
-    } finally {
-      setDownloadingId((prev) => (prev === pattern.id ? null : prev));
+    const syncBlob = getPatternMp3BlobSync(pattern.id);
+    if (syncBlob) {
+      triggerBlobDownload(syncBlob, `${pattern.id}.mp3`);
+      return;
     }
+
+    setDownloadingId(pattern.id);
+    void fetchPatternAudioBlob(pattern)
+      .then((blob) => {
+        triggerBlobDownload(blob, `${pattern.id}.mp3`);
+      })
+      .finally(() => {
+        setDownloadingId((prev) => (prev === pattern.id ? null : prev));
+      });
   }
 
-  async function handleDownloadAllMp3() {
+  function handleDownloadAllMp3() {
     if (downloadingAll) return;
-    setDownloadingAll(true);
-    try {
-      for (const pattern of CAT_VOCAL_DATABASE) {
-        const blob = await fetchPatternAudioBlob(pattern);
-        triggerBlobDownload(blob, `${pattern.id}.mp3`);
-        await new Promise((r) => setTimeout(r, 350));
-      }
-    } finally {
-      setDownloadingAll(false);
+    const syncEntries = CAT_VOCAL_DATABASE.map((pattern) => {
+      const data = getPatternMp3BytesSync(pattern.id);
+      return data ? { name: `${pattern.id}.mp3`, data } : null;
+    });
+
+    if (syncEntries.every((item): item is { name: string; data: Uint8Array } => item !== null)) {
+      const zipBlob = buildStoreZipBlob(syncEntries);
+      triggerBlobDownload(zipBlob, 'yaong_cat_sounds_8.zip');
+      return;
     }
+
+    setDownloadingAll(true);
+    void Promise.all(
+      CAT_VOCAL_DATABASE.map(async (pattern) => {
+        const syncBytes = getPatternMp3BytesSync(pattern.id);
+        if (syncBytes) {
+          return { name: `${pattern.id}.mp3`, data: syncBytes };
+        }
+        const fallbackBlob = await fetchPatternAudioBlob(pattern);
+        const buf = new Uint8Array(await fallbackBlob.arrayBuffer());
+        return { name: `${pattern.id}.mp3`, data: buf };
+      })
+    )
+      .then((entries) => {
+        const zipBlob = buildStoreZipBlob(entries);
+        triggerBlobDownload(zipBlob, 'yaong_cat_sounds_8.zip');
+      })
+      .finally(() => {
+        setDownloadingAll(false);
+      });
   }
 
   return (
@@ -123,7 +156,7 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
             className="min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-[#F7EFE7] border border-[#EADFD4] text-xs font-medium text-[#3D2E28] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 text-[#D97757]" />
-            {downloadingAll ? 'MP3 저장 중...' : '8종 MP3 한 번에 받기'}
+            {downloadingAll ? 'ZIP 생성 중...' : '8종 MP3 한 번에 받기 (ZIP)'}
           </button>
         </div>
       </div>

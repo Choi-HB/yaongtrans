@@ -86,7 +86,7 @@ export const CAT_VOCAL_DATABASE: VocalPattern[] = [
     pastelBorder: '#F2C9B2',
     accentHex: '#D97757',
     imageUrl: '/src/assets/images/cat_emotion_happy_1796031620608.jpg',
-    sampleMp3Url: '/sounds/greeting_chirrup.mp3?v=real4',
+    sampleMp3Url: '/sounds/greeting_chirrup.mp3?v=real5',
     synthProfile: {
       startHz: 540,
       peakHz: 860,
@@ -240,7 +240,7 @@ export const CAT_VOCAL_DATABASE: VocalPattern[] = [
     pastelBg: '#E7F0F5',
     pastelBorder: '#C3D7E3',
     accentHex: '#4C7A94',
-    sampleMp3Url: '/sounds/hunting_chatter.mp3?v=real4',
+    sampleMp3Url: '/sounds/hunting_chatter.mp3?v=real6',
     synthProfile: {
       startHz: 880,
       peakHz: 1320,
