@@ -9,6 +9,7 @@ import {
   playPatternPreview,
 } from '../utils/audioAnalyzer';
 import { buildStoreZipBlob } from '../utils/zipBuilder';
+import { useI18n } from '../i18n';
 
 interface VocalDatabaseViewProps {
   onTestPatternInStudio: (pattern: VocalPattern) => void;
@@ -28,6 +29,7 @@ const FILTER_OPTIONS: { key: 'all' | EmotionKey; label: string }[] = [
 export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
   onTestPatternInStudio,
 }) => {
+  const { t } = useI18n();
   const [filter, setFilter] = useState<'all' | EmotionKey>('all');
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [downloadingAll, setDownloadingAll] = useState(false);
@@ -139,15 +141,15 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#EADFD4]">
         <div>
           <h1 className="text-2xl sm:text-3xl font-semibold text-[#3D2E28]">
-            고양이 울음소리 비교 데이터베이스
+            {t('고양이 울음소리 비교 데이터베이스')}
           </h1>
           <p className="text-sm text-[#6E5C54] mt-1.5 max-w-2xl">
-            녹음된 소리의 주파수(Hz), 지속 시간, 억양 리듬과 대조되는 8가지 대표 반려묘 발성 기준과 상황별 MP3 음원입니다.
+            {t('녹음된 소리의 주파수(Hz), 지속 시간, 억양 리듬과 대조되는 8가지 대표 반려묘 발성 기준과 상황별 MP3 음원입니다.')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           <span className="font-mono-tabular text-xs text-[#6E5C54] whitespace-nowrap">
-            등록 기준 패턴 {filteredPatterns.length}종 / 총 {CAT_VOCAL_DATABASE.length}종
+            {t('등록 기준 패턴 {filtered}종 / 총 {total}종', { filtered: filteredPatterns.length, total: CAT_VOCAL_DATABASE.length })}
           </span>
           <button
             type="button"
@@ -156,7 +158,7 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
             className="min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-[#F7EFE7] border border-[#EADFD4] text-xs font-medium text-[#3D2E28] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 text-[#D97757]" />
-            {downloadingAll ? 'ZIP 생성 중...' : '8종 MP3 한 번에 받기 (ZIP)'}
+            {downloadingAll ? t('ZIP 생성 중...') : t('8종 MP3 한 번에 받기 (ZIP)')}
           </button>
         </div>
       </div>
@@ -176,7 +178,7 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
                   : 'text-[#6E5C54] hover:text-[#3D2E28]'
               }`}
             >
-              {opt.label}
+              {t(opt.label)}
             </button>
           );
         })}
@@ -206,7 +208,7 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
                     {pattern.imageUrl ? (
                       <img
                         src={pattern.imageUrl}
-                        alt={pattern.name}
+                        alt={t(pattern.name)}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
@@ -220,45 +222,45 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 text-xs mb-1" style={{ color: style.textHex }}>
-                      <span>{pattern.emotionLabel}</span>
+                      <span>{t(pattern.emotionLabel)}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">
                         {pattern.freqRangeHz[0]}–{pattern.freqRangeHz[1]} Hz
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">
-                        {pattern.typicalDurationSec[0]}–{pattern.typicalDurationSec[1]}초
+                        {t('{min}–{max}초', { min: pattern.typicalDurationSec[0], max: pattern.typicalDurationSec[1] })}
                       </span>
                     </div>
                     <h2 className="text-lg font-semibold text-[#3D2E28] truncate">
-                      {pattern.name}
+                      {t(pattern.name)}
                     </h2>
-                    <p className="text-xs text-[#6E5C54]">{pattern.cadence}</p>
+                    <p className="text-xs text-[#6E5C54]">{t(pattern.cadence)}</p>
                   </div>
                 </div>
 
                 {/* Details */}
                 <div className="p-6 space-y-4">
                   <div>
-                    <h3 className="text-xs font-medium text-[#6E5C54] mb-1">음향 특징</h3>
+                    <h3 className="text-xs font-medium text-[#6E5C54] mb-1">{t('음향 특징')}</h3>
                     <p className="text-sm text-[#3D2E28] leading-relaxed">
-                      {pattern.acousticTraits}
+                      {t(pattern.acousticTraits)}
                     </p>
                   </div>
 
                   <div>
-                    <h3 className="text-xs font-medium text-[#6E5C54] mb-1">고양이의 의도</h3>
+                    <h3 className="text-xs font-medium text-[#6E5C54] mb-1">{t('고양이의 의도')}</h3>
                     <p className="text-sm text-[#3D2E28] leading-relaxed">
-                      {pattern.meaning}
+                      {t(pattern.meaning)}
                     </p>
                   </div>
 
                   <div className="pt-3 border-t border-[#EADFD4]">
                     <h3 className="text-xs font-medium text-[#6E5C54] mb-1.5">
-                      권장 집사 대응
+                      {t('권장 집사 대응')}
                     </h3>
                     <p className="text-sm text-[#3D2E28] leading-relaxed">
-                      {pattern.defaultGuide[0]}
+                      {t(pattern.defaultGuide[0])}
                     </p>
                   </div>
                 </div>
@@ -272,7 +274,7 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
                     className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#EADFD4] text-xs font-medium text-[#3D2E28] hover:bg-[#F7EFE7] flex items-center gap-2 transition-colors whitespace-nowrap"
                   >
                     <Volume2 className="w-4 h-4 text-[#D97757]" />
-                    {isPlaying ? '재생 중 (중지)' : '소리 듣기'}
+                    {isPlaying ? t('재생 중 (중지)') : t('소리 듣기')}
                   </button>
 
                   {pattern.sampleMp3Url && (
@@ -283,7 +285,7 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
                       className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white border border-[#EADFD4] text-xs font-medium text-[#6E5C54] hover:text-[#3D2E28] hover:bg-[#F7EFE7] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      {downloadingId === pattern.id ? '저장 중...' : 'MP3 저장'}
+                      {downloadingId === pattern.id ? t('저장 중...') : t('MP3 저장')}
                     </button>
                   )}
                 </div>
@@ -294,7 +296,7 @@ export const VocalDatabaseView: React.FC<VocalDatabaseViewProps> = ({
                   className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <Play className="w-3.5 h-3.5" />
-                  분석 테스트
+                  {t('분석 테스트')}
                 </button>
               </div>
             </article>

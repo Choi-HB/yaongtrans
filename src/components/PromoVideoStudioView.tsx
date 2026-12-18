@@ -16,6 +16,11 @@ import {
 } from 'lucide-react';
 import { CAT_VOCAL_DATABASE, getPatternById } from '../data/catVocalDatabase';
 import { fetchPatternAudioBlob, playPatternPreview } from '../utils/audioAnalyzer';
+import { getInitialLanguage, translate, useI18n } from '../i18n';
+
+function tt(key: string, params?: Record<string, string | number>): string {
+  return translate(getInitialLanguage(), key, params);
+}
 
 interface PromoScene {
   id: string;
@@ -186,7 +191,8 @@ function drawPromoOverlay(
   canvasW: number,
   canvasH: number,
   sceneProgress: number,
-  totalProgress: number
+  totalProgress: number,
+  brandLabel: string
 ) {
   const padX = Math.round(canvasW * 0.075);
   const maxTextW = canvasW - padX * 2;
@@ -203,7 +209,7 @@ function drawPromoOverlay(
   ctx.font = `700 ${Math.round(canvasW * 0.036)}px "Noto Sans KR", "Outfit", sans-serif`;
   ctx.fillStyle = '#FFFFFF';
   ctx.textBaseline = 'top';
-  ctx.fillText('야옹번역실', padX, topY);
+  ctx.fillText(brandLabel, padX, topY);
 
   const counterText = `${String(scene.index).padStart(2, '0')} / 05`;
   ctx.font = `600 ${Math.round(canvasW * 0.03)}px "JetBrains Mono", monospace`;
@@ -299,7 +305,7 @@ function loadImageElement(url: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('이미지를 불러올 수 없습니다.'));
+    img.onerror = () => reject(new Error(tt('이미지를 불러올 수 없습니다.')));
     img.src = url;
   });
 }
@@ -318,7 +324,7 @@ function loadVideoElement(url: string): Promise<HTMLVideoElement> {
     };
     const onErr = () => {
       cleanup();
-      reject(new Error('영상 파일을 읽을 수 없습니다.'));
+      reject(new Error(tt('영상 파일을 읽을 수 없습니다.')));
     };
     const cleanup = () => {
       video.removeEventListener('loadeddata', onReady);
@@ -343,7 +349,15 @@ function triggerDownload(blob: Blob, filename: string) {
 }
 
 export const PromoVideoStudioView: React.FC = () => {
-  const [scenes, setScenes] = useState<PromoScene[]>(INITIAL_SCENES);
+  const { t } = useI18n();
+  const [scenes, setScenes] = useState<PromoScene[]>(() =>
+    INITIAL_SCENES.map((scene) => ({
+      ...scene,
+      stepLabel: t(scene.stepLabel),
+      headline: t(scene.headline),
+      subline: t(scene.subline),
+    }))
+  );
   const [activeIdx, setActiveIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [sceneElapsed, setSceneElapsed] = useState(0);
@@ -481,11 +495,11 @@ export const PromoVideoStudioView: React.FC = () => {
     const isVideo = file.type.startsWith('video/');
     const isImage = file.type.startsWith('image/');
     if (!isVideo && !isImage) {
-      setErrorMsg('이미지(JPG/PNG/WebP) 또는 영상(MP4/WebM/MOV) 파일만 업로드할 수 있습니다.');
+      setErrorMsg(t('이미지(JPG/PNG/WebP) 또는 영상(MP4/WebM/MOV) 파일만 업로드할 수 있습니다.'));
       return;
     }
     if (file.size > 60 * 1024 * 1024) {
-      setErrorMsg('파일 크기는 60MB 이하만 사용할 수 있습니다.');
+      setErrorMsg(t('파일 크기는 60MB 이하만 사용할 수 있습니다.'));
       return;
     }
 
@@ -508,7 +522,7 @@ export const PromoVideoStudioView: React.FC = () => {
         };
       })
     );
-    showSuccess('선택한 컷의 미디어가 교체되었습니다.');
+    showSuccess(t('선택한 컷의 미디어가 교체되었습니다.'));
   }
 
   function handleRestoreDefaultMedia(sceneId: string) {
@@ -528,7 +542,7 @@ export const PromoVideoStudioView: React.FC = () => {
         };
       })
     );
-    showSuccess('기본 제공 이미지로 복원되었습니다.');
+    showSuccess(t('기본 제공 이미지로 복원되었습니다.'));
   }
 
   function updateSceneField(
@@ -543,7 +557,7 @@ export const PromoVideoStudioView: React.FC = () => {
     canvas.width = 1080;
     canvas.height = 1920;
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('캔버스를 초기화할 수 없습니다.');
+    if (!ctx) throw new Error(t('캔버스를 초기화할 수 없습니다.'));
 
     ctx.fillStyle = '#2C1F1A';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -582,14 +596,14 @@ export const PromoVideoStudioView: React.FC = () => {
     }
 
     if (includeOverlay) {
-      drawPromoOverlay(ctx, scene, canvas.width, canvas.height, 0.5, scene.index / 5);
+      drawPromoOverlay(ctx, scene, canvas.width, canvas.height, 0.5, scene.index / 5, t('야옹번역실'));
     }
 
     return new Promise((resolve, reject) => {
       canvas.toBlob(
         (blob) => {
           if (blob) resolve(blob);
-          else reject(new Error('PNG 이미지 생성에 실패했습니다.'));
+          else reject(new Error(t('PNG 이미지 생성에 실패했습니다.')));
         },
         'image/png',
         0.95
@@ -600,13 +614,13 @@ export const PromoVideoStudioView: React.FC = () => {
   async function exportSingleImage(scene: PromoScene) {
     setErrorMsg(null);
     try {
-      setExportStatus(`${scene.index}번 컷 PNG 생성 중...`);
+      setExportStatus(t('{index}번 컷 PNG 생성 중...', { index: scene.index }));
       setExportProgress(50);
       const blob = await renderSceneToPngBlob(scene);
       triggerDownload(blob, `yaong_promo_${scene.id}.png`);
-      showSuccess(`${scene.index}번 컷 이미지를 저장했습니다.`);
+      showSuccess(t('{index}번 컷 이미지를 저장했습니다.', { index: scene.index }));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '이미지 저장 중 오류가 발생했습니다.');
+      setErrorMsg(err instanceof Error ? err.message : t('이미지 저장 중 오류가 발생했습니다.'));
     } finally {
       setExportStatus(null);
       setExportProgress(0);
@@ -620,15 +634,15 @@ export const PromoVideoStudioView: React.FC = () => {
       for (let i = 0; i < scenes.length; i++) {
         if (exportAbortRef.current) return;
         const scene = scenes[i];
-        setExportStatus(`분할 이미지 저장 중 (${i + 1}/5)...`);
+        setExportStatus(t('분할 이미지 저장 중 ({current}/5)...', { current: i + 1 }));
         setExportProgress(Math.round(((i + 0.5) / scenes.length) * 100));
         const blob = await renderSceneToPngBlob(scene);
         triggerDownload(blob, `yaong_promo_${scene.id}.png`);
         await new Promise((r) => setTimeout(r, 260));
       }
-      showSuccess('5개 분할 홍보 이미지(PNG)를 모두 저장했습니다.');
+      showSuccess(t('5개 분할 홍보 이미지(PNG)를 모두 저장했습니다.'));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '이미지 일괄 저장 중 오류가 발생했습니다.');
+      setErrorMsg(err instanceof Error ? err.message : t('이미지 일괄 저장 중 오류가 발생했습니다.'));
     } finally {
       setExportStatus(null);
       setExportProgress(0);
@@ -641,14 +655,14 @@ export const PromoVideoStudioView: React.FC = () => {
     onProgressRange: [number, number]
   ): Promise<Blob> {
     if (typeof MediaRecorder === 'undefined') {
-      throw new Error('이 브라우저에서는 WebM 영상 내보내기를 지원하지 않습니다.');
+      throw new Error(t('이 브라우저에서는 WebM 영상 내보내기를 지원하지 않습니다.'));
     }
 
     const canvas = document.createElement('canvas');
     canvas.width = 720;
     canvas.height = 1280;
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('영상 캔버스를 초기화할 수 없습니다.');
+    if (!ctx) throw new Error(t('영상 캔버스를 초기화할 수 없습니다.'));
 
     // Preload media elements for target scenes
     const loadedAssets = await Promise.all(
@@ -718,12 +732,12 @@ export const PromoVideoStudioView: React.FC = () => {
     const stoppedPromise = new Promise<Blob>((resolve, reject) => {
       recorder.onstop = () => {
         if (chunks.length === 0) {
-          reject(new Error('영상 데이터가 생성되지 않았습니다.'));
+          reject(new Error(t('영상 데이터가 생성되지 않았습니다.')));
           return;
         }
         resolve(new Blob(chunks, { type: recorder.mimeType || 'video/webm' }));
       };
-      recorder.onerror = () => reject(new Error('영상 인코딩 중 오류가 발생했습니다.'));
+      recorder.onerror = () => reject(new Error(t('영상 인코딩 중 오류가 발생했습니다.')));
     });
 
     const totalMs = targetScenes.reduce((acc, s) => acc + s.durationSec * 1000, 0);
@@ -734,7 +748,7 @@ export const PromoVideoStudioView: React.FC = () => {
       for (let i = 0; i < targetScenes.length; i++) {
         if (exportAbortRef.current) {
           recorder.stop();
-          throw new Error('영상 내보내기가 취소되었습니다.');
+          throw new Error(t('영상 내보내기가 취소되었습니다.'));
         }
 
         const scene = targetScenes[i];
@@ -807,7 +821,8 @@ export const PromoVideoStudioView: React.FC = () => {
                 canvas.width,
                 canvas.height,
                 sceneFrac,
-                targetScenes.length === 1 ? sceneFrac : overallFrac
+                targetScenes.length === 1 ? sceneFrac : overallFrac,
+                t('야옹번역실')
               );
             }
 
@@ -843,13 +858,13 @@ export const PromoVideoStudioView: React.FC = () => {
     try {
       const blob = await recordScenesToWebmBlob(
         [scene],
-        `${scene.index}번 컷 영상 렌더링`,
+        t('{index}번 컷 영상 렌더링', { index: scene.index }),
         [0, 100]
       );
       triggerDownload(blob, `yaong_promo_${scene.id}.webm`);
-      showSuccess(`${scene.index}번 컷 영상(.webm)을 저장했습니다.`);
+      showSuccess(t('{index}번 컷 영상(.webm)을 저장했습니다.', { index: scene.index }));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '영상 저장 중 오류가 발생했습니다.');
+      setErrorMsg(err instanceof Error ? err.message : t('영상 저장 중 오류가 발생했습니다.'));
     } finally {
       setExportStatus(null);
       setExportProgress(0);
@@ -868,15 +883,15 @@ export const PromoVideoStudioView: React.FC = () => {
         const pEnd = Math.round(((i + 1) / scenes.length) * 100);
         const blob = await recordScenesToWebmBlob(
           [scene],
-          `5개 분할 영상 생성 중 (${i + 1}/5)`,
+          t('5개 분할 영상 생성 중 ({current}/5)', { current: i + 1 }),
           [pStart, pEnd]
         );
         triggerDownload(blob, `yaong_promo_${scene.id}.webm`);
         await new Promise((r) => setTimeout(r, 260));
       }
-      showSuccess('5개 분할 홍보 영상(.webm)을 모두 저장했습니다.');
+      showSuccess(t('5개 분할 홍보 영상(.webm)을 모두 저장했습니다.'));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '분할 영상 생성 중 오류가 발생했습니다.');
+      setErrorMsg(err instanceof Error ? err.message : t('분할 영상 생성 중 오류가 발생했습니다.'));
     } finally {
       setExportStatus(null);
       setExportProgress(0);
@@ -890,13 +905,13 @@ export const PromoVideoStudioView: React.FC = () => {
     try {
       const blob = await recordScenesToWebmBlob(
         scenes,
-        `전체 ${totalDurationSec}초 합본 영상 생성 중`,
+        t('전체 {sec}초 합본 영상 생성 중', { sec: totalDurationSec }),
         [0, 100]
       );
       triggerDownload(blob, `yaong_promo_full_${totalDurationSec}s.webm`);
-      showSuccess(`전체 ${totalDurationSec}초 5컷 합본 영상(.webm)을 저장했습니다.`);
+      showSuccess(t('전체 {sec}초 5컷 합본 영상(.webm)을 저장했습니다.', { sec: totalDurationSec }));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '합본 영상 생성 중 오류가 발생했습니다.');
+      setErrorMsg(err instanceof Error ? err.message : t('합본 영상 생성 중 오류가 발생했습니다.'));
     } finally {
       setExportStatus(null);
       setExportProgress(0);
@@ -911,17 +926,17 @@ export const PromoVideoStudioView: React.FC = () => {
       <section className="bg-white border border-[#EADFD4] rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="space-y-2 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#6E5C54]">
-            <span>홍보 미디어 제작</span>
+            <span>{t('홍보 미디어 제작')}</span>
             <span aria-hidden="true">·</span>
-            <span>9:16 쇼츠 · 릴스 · 틱톡 규격</span>
+            <span>{t('9:16 쇼츠 · 릴스 · 틱톡 규격')}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono-tabular">총 {totalDurationSec}초 (5컷 분할)</span>
+            <span className="font-mono-tabular">{t('총 {sec}초 (5컷 분할)', { sec: totalDurationSec })}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-semibold text-[#3D2E28] leading-tight text-balance">
-            5컷 분할 홍보 이미지 · 영상 스튜디오
+            {t('5컷 분할 홍보 이미지 · 영상 스튜디오')}
           </h1>
           <p className="text-sm text-[#6E5C54] leading-relaxed">
-            야옹번역실 홍보 영상을 5개 장면(후킹 · 음향 측정 · 종합 통역 · 프로필 · 무료 체험)으로 나누어 각 컷에 이미지나 영상을 넣고, 5개의 이미지·개별 영상 또는 1개의 합본 영상으로 바로 내보낼 수 있습니다.
+            {t('야옹번역실 홍보 영상을 5개 장면(후킹 · 음향 측정 · 종합 통역 · 프로필 · 무료 체험)으로 나누어 각 컷에 이미지나 영상을 넣고, 5개의 이미지·개별 영상 또는 1개의 합본 영상으로 바로 내보낼 수 있습니다.')}
           </p>
         </div>
 
@@ -933,7 +948,7 @@ export const PromoVideoStudioView: React.FC = () => {
             className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FDF9F5] hover:bg-[#F7EFE7] border border-[#EADFD4] text-[#3D2E28] font-medium text-xs inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <ImageIcon className="w-4 h-4 text-[#D97757]" />
-            5개 분할 이미지 일괄 저장 (.png)
+            {t('5개 분할 이미지 일괄 저장 (.png)')}
           </button>
           <button
             type="button"
@@ -942,7 +957,7 @@ export const PromoVideoStudioView: React.FC = () => {
             className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FDF9F5] hover:bg-[#F7EFE7] border border-[#EADFD4] text-[#3D2E28] font-medium text-xs inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <Layers className="w-4 h-4 text-[#D97757]" />
-            5개 분할 영상 일괄 저장 (.webm)
+            {t('5개 분할 영상 일괄 저장 (.webm)')}
           </button>
           <button
             type="button"
@@ -951,7 +966,7 @@ export const PromoVideoStudioView: React.FC = () => {
             className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <Film className="w-4 h-4" />
-            전체 {totalDurationSec}초 합본 영상 저장 (.webm)
+            {t('전체 {sec}초 합본 영상 저장 (.webm)', { sec: totalDurationSec })}
           </button>
         </div>
       </section>
@@ -981,7 +996,7 @@ export const PromoVideoStudioView: React.FC = () => {
             className="min-h-[40px] px-4 py-2 rounded-xl border border-[#EADFD4] bg-[#FDF9F5] hover:bg-[#F7EFE7] text-xs font-medium text-[#3D2E28] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <X className="w-3.5 h-3.5" />
-            중단
+            {t('중단')}
           </button>
         </div>
       )}
@@ -1011,7 +1026,7 @@ export const PromoVideoStudioView: React.FC = () => {
         {/* Left: Sticky 9:16 Vertical Video Preview */}
         <div className="lg:col-span-5 bg-white border border-[#EADFD4] rounded-3xl p-6 space-y-5 lg:sticky lg:top-24">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-[#3D2E28]">9:16 통합 미리보기</h2>
+            <h2 className="text-base font-semibold text-[#3D2E28]">{t('9:16 통합 미리보기')}</h2>
             <button
               type="button"
               onClick={() => setIncludeOverlay((prev) => !prev)}
@@ -1021,7 +1036,7 @@ export const PromoVideoStudioView: React.FC = () => {
                   : 'bg-[#FDF9F5] border-[#EADFD4] text-[#6E5C54]'
               }`}
             >
-              {includeOverlay ? '자막·브랜딩 포함' : '원본 화면만'}
+              {includeOverlay ? t('자막·브랜딩 포함') : t('원본 화면만')}
             </button>
           </div>
 
@@ -1054,7 +1069,7 @@ export const PromoVideoStudioView: React.FC = () => {
             {includeOverlay && (
               <>
                 <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#2C1F1A]/75 to-transparent p-4 flex items-start justify-between text-white pointer-events-none">
-                  <span className="text-sm font-bold tracking-tight">야옹번역실</span>
+                  <span className="text-sm font-bold tracking-tight">{t('야옹번역실')}</span>
                   <span className="font-mono-tabular text-xs text-[#FCE8DB]">
                     {String(activeScene.index).padStart(2, '0')} / 05
                   </span>
@@ -1093,7 +1108,7 @@ export const PromoVideoStudioView: React.FC = () => {
           {/* Playback Controls */}
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs text-[#6E5C54] font-mono-tabular">
-              <span>현재 {activeScene.stepLabel}</span>
+              <span>{t('현재 {step}', { step: activeScene.stepLabel })}</span>
               <span>
                 {elapsedTotalSec.toFixed(1)}s / {totalDurationSec.toFixed(0)}s
               </span>
@@ -1106,12 +1121,12 @@ export const PromoVideoStudioView: React.FC = () => {
                 className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
               >
                 {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                {isPlaying ? '일시정지' : '5컷 연속 재생'}
+                {isPlaying ? t('일시정지') : t('5컷 연속 재생')}
               </button>
               <button
                 type="button"
                 onClick={handleResetPlay}
-                aria-label="처음부터 다시 재생"
+                aria-label={t('처음부터 다시 재생')}
                 className="min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl bg-[#FDF9F5] hover:bg-[#F7EFE7] border border-[#EADFD4] text-[#3D2E28] inline-flex items-center justify-center transition-colors"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -1132,7 +1147,7 @@ export const PromoVideoStudioView: React.FC = () => {
                         : 'bg-[#FDF9F5] border-[#EADFD4] text-[#6E5C54] hover:text-[#3D2E28]'
                     }`}
                   >
-                    {scene.index}컷
+                    {t('{index}컷', { index: scene.index })}
                   </button>
                 );
               })}
@@ -1175,7 +1190,7 @@ export const PromoVideoStudioView: React.FC = () => {
                       />
                     )}
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#2C1F1A]/85 to-transparent p-2.5 text-[11px] font-medium text-white flex items-center justify-between">
-                      <span>{scene.index}컷</span>
+                      <span>{t('{index}컷', { index: scene.index })}</span>
                       <span className="font-mono-tabular">{scene.durationSec}s</span>
                     </div>
                   </button>
@@ -1186,9 +1201,9 @@ export const PromoVideoStudioView: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2 text-xs text-[#6E5C54]">
                         <span className="font-semibold text-[#3D2E28]">{scene.stepLabel}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{scene.mediaType === 'video' ? '영상 클립' : '이미지'}</span>
+                        <span>{scene.mediaType === 'video' ? t('영상 클립') : t('이미지')}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{scene.isCustom ? '사용자 업로드' : '기본 제공'}</span>
+                        <span>{scene.isCustom ? t('사용자 업로드') : t('기본 제공')}</span>
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -1196,7 +1211,7 @@ export const PromoVideoStudioView: React.FC = () => {
                           htmlFor={`duration-${scene.id}`}
                           className="text-xs text-[#6E5C54] whitespace-nowrap"
                         >
-                          길이(초)
+                          {t('길이(초)')}
                         </label>
                         <input
                           id={`duration-${scene.id}`}
@@ -1219,7 +1234,7 @@ export const PromoVideoStudioView: React.FC = () => {
                         maxLength={60}
                         value={scene.headline}
                         onChange={(e) => updateSceneField(scene.id, { headline: e.target.value })}
-                        aria-label={`${scene.index}컷 메인 문구`}
+                        aria-label={t('{index}컷 메인 문구', { index: scene.index })}
                         className="w-full h-10 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm font-medium text-[#3D2E28] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
                       />
                       <input
@@ -1227,7 +1242,7 @@ export const PromoVideoStudioView: React.FC = () => {
                         maxLength={80}
                         value={scene.subline}
                         onChange={(e) => updateSceneField(scene.id, { subline: e.target.value })}
-                        aria-label={`${scene.index}컷 보조 설명`}
+                        aria-label={t('{index}컷 보조 설명', { index: scene.index })}
                         className="w-full h-10 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs text-[#6E5C54] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
                       />
                       <div className="flex flex-wrap items-center gap-2">
@@ -1235,7 +1250,7 @@ export const PromoVideoStudioView: React.FC = () => {
                           htmlFor={`sound-${scene.id}`}
                           className="text-xs text-[#6E5C54] whitespace-nowrap"
                         >
-                          상황별 울음소리 (MP3):
+                          {t('상황별 울음소리 (MP3):')}
                         </label>
                         <select
                           id={`sound-${scene.id}`}
@@ -1245,10 +1260,10 @@ export const PromoVideoStudioView: React.FC = () => {
                           }
                           className="flex-1 min-w-[180px] h-9 px-3 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs text-[#3D2E28] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
                         >
-                          <option value="">음성 없음 (무음)</option>
+                          <option value="">{t('음성 없음 (무음)')}</option>
                           {CAT_VOCAL_DATABASE.map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.name} ({p.emotionLabel})
+                              {t(p.name)} ({t(p.emotionLabel)})
                             </option>
                           ))}
                         </select>
@@ -1261,7 +1276,7 @@ export const PromoVideoStudioView: React.FC = () => {
                             className="h-9 px-3 rounded-xl bg-white hover:bg-[#F7EFE7] border border-[#EADFD4] text-xs font-medium text-[#3D2E28] inline-flex items-center gap-1.5 whitespace-nowrap"
                           >
                             <Volume2 className="w-3.5 h-3.5 text-[#D97757]" />
-                            미리듣기
+                            {t('미리듣기')}
                           </button>
                         )}
                       </div>
@@ -1288,7 +1303,7 @@ export const PromoVideoStudioView: React.FC = () => {
                         className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#FDF9F5] hover:bg-[#F7EFE7] border border-[#EADFD4] text-xs font-medium text-[#3D2E28] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
                       >
                         <Upload className="w-3.5 h-3.5 text-[#D97757]" />
-                        이미지/영상 교체
+                        {t('이미지/영상 교체')}
                       </button>
 
                       {scene.isCustom && (
@@ -1299,7 +1314,7 @@ export const PromoVideoStudioView: React.FC = () => {
                           className="min-h-[40px] px-3 py-2 rounded-xl bg-[#FDF9F5] hover:bg-[#F7EFE7] border border-[#EADFD4] text-xs font-medium text-[#6E5C54] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
                         >
                           <Undo2 className="w-3.5 h-3.5" />
-                          기본 복원
+                          {t('기본 복원')}
                         </button>
                       )}
 
@@ -1310,7 +1325,7 @@ export const PromoVideoStudioView: React.FC = () => {
                         className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#FDF9F5] border border-[#EADFD4] text-xs font-medium text-[#3D2E28] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        이미지 저장
+                        {t('이미지 저장')}
                       </button>
 
                       <button
@@ -1320,7 +1335,7 @@ export const PromoVideoStudioView: React.FC = () => {
                         className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#FCE8DB] hover:bg-[#F7D7C2] border border-[#F2C9B2] text-xs font-medium text-[#6E3524] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
                       >
                         <Film className="w-3.5 h-3.5" />
-                        이 컷 영상 저장
+                        {t('이 컷 영상 저장')}
                       </button>
                     </div>
                   </div>

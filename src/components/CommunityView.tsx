@@ -32,6 +32,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { localeForLanguage, useI18n } from '../i18n';
 
 interface CommunityViewProps {
   posts: CommunityPostItem[];
@@ -69,6 +70,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   onDeletePost,
   onShareLogToCommunity,
 }) => {
+  const { t, lang } = useI18n();
   const [filter, setFilter] = useState<'all' | EmotionKey>('all');
   const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
   const [comments, setComments] = useState<PostCommentItem[]>([]);
@@ -120,7 +122,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       activeAudioRef.current = audio;
     } catch {
       setPlayingPostId(null);
-      setAudioError('소리를 재생할 수 없습니다. 브라우저 소리 설정을 확인해 주세요.');
+      setAudioError(t('소리를 재생할 수 없습니다. 브라우저 소리 설정을 확인해 주세요.'));
     }
   }
 
@@ -154,7 +156,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           return {
             id: d.id,
             authorId: String(data.authorId || ''),
-            authorName: String(data.authorName || '집사'),
+            authorName: String(data.authorName || t('집사')),
             body: String(data.body || ''),
             postVisibility: 'public',
             createdAtMs,
@@ -176,7 +178,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   }, [posts, filter]);
 
   async function handleCopyInviteLink(post: CommunityPostItem) {
-    const shareText = `[야옹번역실] ${post.catName}의 울음소리 해석: "${post.translation}" (${post.emotionLabel} · ${post.dominantHz}Hz)\n${window.location.origin}`;
+    const shareText = t('[야옹번역실] {cat}의 울음소리 해석: "{translation}" ({emotion} · {hz}Hz)\n{origin}', {
+      cat: post.catName,
+      translation: post.translation,
+      emotion: t(EMOTION_STYLES[post.emotionKey]?.label || post.emotionLabel),
+      hz: post.dominantHz,
+      origin: window.location.origin,
+    });
     try {
       await navigator.clipboard.writeText(shareText);
       setCopiedPostId(post.id);
@@ -207,21 +215,21 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         <div className="md:col-span-5 bg-[#FCE8DB] min-h-[220px]">
           <img
             src={COMMUNITY_CALICO_IMAGE}
-            alt="따뜻한 리넨 위에 누워 있는 삼색 고양이"
+            alt={t('따뜻한 리넨 위에 누워 있는 삼색 고양이')}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
           />
         </div>
           <div className="md:col-span-7 p-8 flex flex-col justify-center space-y-4">
-            <h2 className="text-xl font-semibold text-[#3D2E28]">
-              집사 커뮤니티에서 고양이 이야기를 나누세요
-            </h2>
+            <h1 className="text-xl font-semibold text-[#3D2E28]">
+              {t('집사 커뮤니티에서 고양이 이야기를 나누세요')}
+            </h1>
             <p className="text-sm text-[#6E5C54] leading-relaxed">
-              다른 집사들이 기록한 고양이의 실제 울음소리와 상황 에피소드를 듣고, 공감과 케어 경험을 나눌 수 있는 공간입니다.
+              {t('다른 집사들이 기록한 고양이의 실제 울음소리와 상황 에피소드를 듣고, 공감과 케어 경험을 나눌 수 있는 공간입니다.')}
             </p>
             <ul className="text-xs text-[#6E5C54] space-y-1.5 bg-[#FDF9F5] border border-[#EADFD4] rounded-2xl p-4">
-              <li>• 음향 분석 스튜디오나 감정 일지에서 기록한 소리를 선택적으로 공유할 수 있습니다.</li>
-              <li>• 모든 게시물은 반려묘와 보호자를 존중하는 운영 원칙에 따라 관리됩니다.</li>
+              <li>• {t('음향 분석 스튜디오나 감정 일지에서 기록한 소리를 선택적으로 공유할 수 있습니다.')}</li>
+              <li>• {t('모든 게시물은 반려묘와 보호자를 존중하는 운영 원칙에 따라 관리됩니다.')}</li>
             </ul>
             <div>
               <button
@@ -230,7 +238,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
               >
                 <LogIn className="w-4 h-4" />
-                Google로 로그인하고 피드 보기
+                {t('Google로 로그인하고 피드 보기')}
               </button>
             </div>
           </div>
@@ -243,20 +251,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#EADFD4]">
         <div>
           <h1 className="text-2xl sm:text-3xl font-semibold text-[#3D2E28]">
-            집사 소리 공유 커뮤니티
+            {t('집사 소리 공유 커뮤니티')}
           </h1>
           <p className="text-sm text-[#6E5C54] mt-1.5">
-            고양이들의 다양한 울음소리 해석과 에피소드를 공유하고 공감을 나누는 공간입니다.
+            {t('고양이들의 다양한 울음소리 해석과 에피소드를 공유하고 공감을 나누는 공간입니다.')}
           </p>
         </div>
         <span className="font-mono-tabular text-xs text-[#6E5C54] whitespace-nowrap">
-          공유된 소리 {posts.length}건
+          {t('공유된 소리 {count}건', { count: posts.length })}
         </span>
       </div>
 
       <div className="p-4 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] text-xs text-[#6E5C54]">
-        <strong className="text-[#3D2E28] font-medium">커뮤니티 이용 안내: </strong>
-        서로 존중하는 표현을 사용해 주세요. 스팸·상업 광고, 비방, 동물 학대 등 정책 위반 게시물은 신고 버튼을 통해 접수할 수 있으며 사전 통보 없이 제한될 수 있습니다.
+        <strong className="text-[#3D2E28] font-medium">{t('커뮤니티 이용 안내: ')}</strong>
+        {t('서로 존중하는 표현을 사용해 주세요. 스팸·상업 광고, 비방, 동물 학대 등 정책 위반 게시물은 신고 버튼을 통해 접수할 수 있으며 사전 통보 없이 제한될 수 있습니다.')}
       </div>
 
       {/* Share from Diary Card */}
@@ -267,7 +275,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
         >
           <div className="flex items-center justify-between gap-4">
             <h2 className="text-base font-semibold text-[#3D2E28]">
-              내 일지 기록 커뮤니티에 공유하기
+              {t('내 일지 기록 커뮤니티에 공유하기')}
             </h2>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
@@ -275,12 +283,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               <select
                 value={selectedLogId || shareableLogs[0]?.id || ''}
                 onChange={(e) => setSelectedLogId(e.target.value)}
-                aria-label="공유할 일지 선택"
+                aria-label={t('공유할 일지 선택')}
                 className="w-full h-11 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28]"
               >
                 {shareableLogs.map((log) => (
                   <option key={log.id} value={log.id}>
-                    [{log.catName}] {log.emotionLabel} · {log.translation.slice(0, 24)}...
+                    [{log.catName}] {t(EMOTION_STYLES[log.emotionKey]?.label || log.emotionLabel)} · {log.translation.slice(0, 24)}...
                   </option>
                 ))}
               </select>
@@ -291,7 +299,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 maxLength={400}
                 value={storyDraft}
                 onChange={(e) => setStoryDraft(e.target.value)}
-                placeholder="친구들에게 들려줄 짧은 에피소드를 적어보세요"
+                placeholder={t('친구들에게 들려줄 짧은 에피소드를 적어보세요')}
                 className="w-full h-11 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28]"
               />
             </div>
@@ -301,7 +309,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                 disabled={sharingQuick}
                 className="w-full h-11 px-4 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-sm font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
               >
-                {sharingQuick ? '게시 중...' : '올리기'}
+                {sharingQuick ? t('게시 중...') : t('올리기')}
               </button>
             </div>
           </div>
@@ -323,7 +331,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                   : 'text-[#6E5C54] hover:text-[#3D2E28]'
               }`}
             >
-              {opt.label}
+              {t(opt.label)}
             </button>
           );
         })}
@@ -339,7 +347,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             type="button"
             onClick={() => setAudioError(null)}
             className="text-[#632222] hover:opacity-75"
-            aria-label="닫기"
+            aria-label={t('닫기')}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -362,10 +370,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       {!loading && filteredPosts.length === 0 && (
         <div className="bg-white border border-[#EADFD4] rounded-3xl p-10 text-center">
           <h3 className="text-base font-semibold text-[#3D2E28] mb-1">
-            아직 공유된 고양이 소리가 없습니다
+            {t('아직 공유된 고양이 소리가 없습니다')}
           </h3>
           <p className="text-sm text-[#6E5C54]">
-            소리 분석 스튜디오나 감정 일지에서 첫 번째 고양이 목소리를 커뮤니티에 공유해 보세요!
+            {t('소리 분석 스튜디오나 감정 일지에서 첫 번째 고양이 목소리를 커뮤니티에 공유해 보세요!')}
           </p>
         </div>
       )}
@@ -378,7 +386,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             const liked = likedPostIds.has(post.id);
             const isAuthor = currentUid === post.authorId;
             const isCommentsOpen = openCommentsPostId === post.id;
-            const dateStr = new Date(post.createdAtMs).toLocaleDateString('ko-KR', {
+            const dateStr = new Date(post.createdAtMs).toLocaleDateString(localeForLanguage(lang), {
               month: 'short',
               day: 'numeric',
             });
@@ -397,7 +405,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <span>{post.catName}</span>
                       <span aria-hidden="true">·</span>
                       <span style={{ color: style.textHex }} className="font-medium">
-                        {post.emotionLabel}
+                        {t(EMOTION_STYLES[post.emotionKey]?.label || post.emotionLabel)}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">{post.dominantHz} Hz</span>
@@ -409,7 +417,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       <button
                         type="button"
                         onClick={() => void onDeletePost(post.id)}
-                        aria-label="공유 글 삭제"
+                        aria-label={t('공유 글 삭제')}
                         className="text-[#8B766C] hover:text-[#C25454] p-1"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -420,18 +428,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         onClick={() =>
                           setReportingPostId((curr) => (curr === post.id ? null : post.id))
                         }
-                        aria-label="게시물 신고"
+                        aria-label={t('게시물 신고')}
                         className="text-xs text-[#8B766C] hover:text-[#C25454] px-2 py-1 rounded-lg inline-flex items-center gap-1 whitespace-nowrap"
                       >
                         <Flag className="w-3.5 h-3.5" />
-                        {reportedIds.has(post.id) ? '신고됨' : '신고'}
+                        {reportedIds.has(post.id) ? t('신고됨') : t('신고')}
                       </button>
                     )}
                   </div>
 
                   {reportingPostId === post.id && !reportedIds.has(post.id) && (
                     <div className="p-3 rounded-2xl bg-[#FDF9F5] border border-[#EADFD4] space-y-2 text-xs">
-                      <p className="font-medium text-[#3D2E28]">이 게시물을 신고하는 이유를 선택해 주세요:</p>
+                      <p className="font-medium text-[#3D2E28]">{t('이 게시물을 신고하는 이유를 선택해 주세요:')}</p>
                       <div className="flex flex-wrap gap-1.5">
                         {['스팸 · 광고', '부적절한 언어', '유해 · 학대 의심', '허위 정보'].map(
                           (reason) => (
@@ -444,7 +452,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                               }}
                               className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EADFD4] text-[#3D2E28] hover:bg-[#F9E2E2]/60"
                             >
-                              {reason}
+                              {t(reason)}
                             </button>
                           )
                         )}
@@ -461,7 +469,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     }}
                   >
                     <p className="text-xs mb-1.5" style={{ color: style.textHex }}>
-                      {post.matchedPatternName}
+                      {t(getPatternById(post.matchedPatternId).name)}
                     </p>
                     <p className="text-lg font-semibold text-[#3D2E28] leading-snug">
                       “{post.translation}”
@@ -487,7 +495,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         }`}
                       >
                         <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`} />
-                        공감해요 <span className="font-mono-tabular">{post.likesCount}</span>
+                        {t('공감해요')} <span className="font-mono-tabular">{post.likesCount}</span>
                       </button>
 
                       <button
@@ -498,7 +506,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs font-medium text-[#6E5C54] hover:text-[#3D2E28] flex items-center gap-1.5 transition-colors whitespace-nowrap"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
-                        댓글 <span className="font-mono-tabular">{post.commentsCount}</span>
+                        {t('댓글')} <span className="font-mono-tabular">{post.commentsCount}</span>
                       </button>
                     </div>
 
@@ -515,12 +523,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         {playingPostId === post.id ? (
                           <>
                             <Square className="w-3.5 h-3.5 text-[#D97757] fill-current" />
-                            재생 중...
+                            {t('재생 중...')}
                           </>
                         ) : (
                           <>
                             <Volume2 className="w-3.5 h-3.5 text-[#D97757]" />
-                            {post.audioDataUrl ? '녹음 소리 듣기' : '기준음 듣기'}
+                            {post.audioDataUrl ? t('녹음 소리 듣기') : t('기준음 듣기')}
                           </>
                         )}
                       </button>
@@ -533,12 +541,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         {copiedPostId === post.id ? (
                           <>
                             <Check className="w-3.5 h-3.5 text-[#4E8B63]" />
-                            복사됨
+                            {t('복사됨')}
                           </>
                         ) : (
                           <>
                             <Share2 className="w-3.5 h-3.5" />
-                            친구 공유
+                            {t('친구 공유')}
                           </>
                         )}
                       </button>
@@ -550,7 +558,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     <div className="pt-4 border-t border-[#EADFD4] space-y-3">
                       {comments.length === 0 ? (
                         <p className="text-xs text-[#8B766C]">
-                          아직 댓글이 없습니다. 첫 따뜻한 인사를 남겨보세요.
+                          {t('아직 댓글이 없습니다. 첫 따뜻한 인사를 남겨보세요.')}
                         </p>
                       ) : (
                         <ul className="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -582,16 +590,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           maxLength={300}
                           value={commentInput}
                           onChange={(e) => setCommentInput(e.target.value)}
-                          placeholder="따뜻한 댓글을 입력하세요..."
+                          placeholder={t('따뜻한 댓글을 입력하세요...')}
                           className="flex-1 h-10 px-3 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs text-[#3D2E28]"
                         />
                         <button
                           type="submit"
-                          aria-label="댓글 등록"
+                          aria-label={t('댓글 등록')}
                           className="min-h-[40px] px-3.5 rounded-xl bg-[#D97757] text-white text-xs font-medium flex items-center gap-1 whitespace-nowrap"
                         >
                           <Send className="w-3.5 h-3.5" />
-                          등록
+                          {t('등록')}
                         </button>
                       </form>
                     </div>

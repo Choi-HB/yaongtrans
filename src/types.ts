@@ -13,6 +13,7 @@ export type AppTab =
   | 'journal'
   | 'alerts'
   | 'community'
+  | 'guide'
   | 'about'
   | 'privacy'
   | 'terms'

@@ -16,6 +16,7 @@ import {
 import type { CatProfile, EmotionKey, SoundLogItem } from '../types';
 import { EMOTION_STYLES, getPatternById } from '../data/catVocalDatabase';
 import { playSavedOrPatternAudio } from '../utils/audioAnalyzer';
+import { localeForLanguage, useI18n } from '../i18n';
 
 interface SoundJournalViewProps {
   logs: SoundLogItem[];
@@ -54,6 +55,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
   onShareLogToCommunity,
   onGoToStudio,
 }) => {
+  const { t, lang } = useI18n();
   const [emotionFilter, setEmotionFilter] = useState<'all' | EmotionKey>('all');
   const [catFilter, setCatFilter] = useState<string>('all');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -100,7 +102,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
       activeAudioRef.current = audio;
     } catch {
       setPlayingId(null);
-      setAudioError('소리를 재생할 수 없습니다. 브라우저 소리 설정을 확인해 주세요.');
+      setAudioError(t('소리를 재생할 수 없습니다. 브라우저 소리 설정을 확인해 주세요.'));
     }
   }
 
@@ -153,11 +155,11 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
   if (!isSignedIn) {
     return (
       <div className="bg-white border border-[#EADFD4] rounded-3xl p-10 text-center max-w-xl mx-auto my-8">
-        <h2 className="text-xl font-semibold text-[#3D2E28] mb-2">
-          우리 고양이 울음소리 일지
-        </h2>
+        <h1 className="text-xl font-semibold text-[#3D2E28] mb-2">
+          {t('우리 고양이 울음소리 일지')}
+        </h1>
         <p className="text-sm text-[#6E5C54] mb-6 leading-relaxed">
-          Google 계정으로 로그인하면 고양이별 녹음 음성과 감정 분석 기록, 즐겨찾기, 이전 기록과의 비교가 안전하게 저장됩니다.
+          {t('Google 계정으로 로그인하면 고양이별 녹음 음성과 감정 분석 기록, 즐겨찾기, 이전 기록과의 비교가 안전하게 저장됩니다.')}
         </p>
         <button
           type="button"
@@ -165,7 +167,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
           className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
         >
           <LogIn className="w-4 h-4" />
-          Google로 로그인하고 일지 열기
+          {t('Google로 로그인하고 일지 열기')}
         </button>
       </div>
     );
@@ -176,22 +178,22 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#EADFD4]">
         <div>
           <h1 className="text-2xl sm:text-3xl font-semibold text-[#3D2E28]">
-            고양이 울음소리 일지
+            {t('고양이 울음소리 일지')}
           </h1>
           <p className="text-sm text-[#6E5C54] mt-1.5">
-            날짜별 울음 기록과 실제 녹음 재생, 즐겨찾기, 이전 기록과의 비교를 한곳에서 관리하세요.
+            {t('날짜별 울음 기록과 실제 녹음 재생, 즐겨찾기, 이전 기록과의 비교를 한곳에서 관리하세요.')}
           </p>
         </div>
         <div className="flex items-center gap-3">
           <span className="font-mono-tabular text-xs text-[#6E5C54] whitespace-nowrap">
-            총 {logs.length}건 기록됨
+            {t('총 {count}건 기록됨', { count: logs.length })}
           </span>
           <button
             type="button"
             onClick={onGoToStudio}
             className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-xs font-medium transition-colors whitespace-nowrap"
           >
-            새 소리 녹음하기
+            {t('새 소리 녹음하기')}
           </button>
         </div>
       </div>
@@ -213,7 +215,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                       : 'text-[#6E5C54] hover:text-[#3D2E28]'
                   }`}
                 >
-                  {opt.label}
+                  {t(opt.label)}
                 </button>
               );
             })}
@@ -224,10 +226,10 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
               <select
                 value={catFilter}
                 onChange={(e) => setCatFilter(e.target.value)}
-                aria-label="고양이별 필터"
+                aria-label={t('고양이별 필터')}
                 className="h-11 px-3 rounded-xl bg-white border border-[#EADFD4] text-xs font-medium text-[#3D2E28]"
               >
-                <option value="all">모든 고양이</option>
+                <option value="all">{t('모든 고양이')}</option>
                 {catOptions.map((name) => (
                   <option key={name} value={name}>
                     {name}
@@ -246,7 +248,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
               }`}
             >
               <Star className={`w-3.5 h-3.5 ${favoritesOnly ? 'fill-current text-[#C58B2A]' : ''}`} />
-              즐겨찾기만
+              {t('즐겨찾기만')}
             </button>
 
             <div className="relative w-full sm:w-60">
@@ -255,8 +257,8 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="이름, 해석, 메모 검색..."
-                aria-label="일지 검색"
+                placeholder={t('이름, 해석, 메모 검색...')}
+                aria-label={t('일지 검색')}
                 className="w-full h-11 pl-10 pr-4 rounded-xl bg-white border border-[#EADFD4] text-sm text-[#3D2E28] focus:outline-none focus:ring-2 focus:ring-[#D97757]"
               />
             </div>
@@ -274,7 +276,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
             type="button"
             onClick={() => setAudioError(null)}
             className="text-[#632222] hover:opacity-75"
-            aria-label="닫기"
+            aria-label={t('닫기')}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -297,12 +299,12 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
       {!loading && filteredLogs.length === 0 && (
         <div className="bg-white border border-[#EADFD4] rounded-3xl p-10 text-center">
           <h3 className="text-base font-semibold text-[#3D2E28] mb-1.5">
-            {logs.length === 0 ? '아직 저장된 울음소리 기록이 없습니다' : '조건에 맞는 기록이 없습니다'}
+            {logs.length === 0 ? t('아직 저장된 울음소리 기록이 없습니다') : t('조건에 맞는 기록이 없습니다')}
           </h3>
           <p className="text-sm text-[#6E5C54] mb-5">
             {logs.length === 0
-              ? '소리 분석 스튜디오에서 고양이의 첫 번째 울음소리를 녹음해 일지에 남겨보세요.'
-              : '다른 감정 필터나 고양이 필터를 선택하거나 검색어를 지워보세요.'}
+              ? t('소리 분석 스튜디오에서 고양이의 첫 번째 울음소리를 녹음해 일지에 남겨보세요.')
+              : t('다른 감정 필터나 고양이 필터를 선택하거나 검색어를 지워보세요.')}
           </p>
           {logs.length === 0 && (
             <button
@@ -310,7 +312,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
               onClick={onGoToStudio}
               className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-sm font-medium transition-colors whitespace-nowrap"
             >
-              첫 울음소리 기록하기
+              {t('첫 울음소리 기록하기')}
             </button>
           )}
         </div>
@@ -321,7 +323,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
         <div className="space-y-4">
           {filteredLogs.map((log) => {
             const style = EMOTION_STYLES[log.emotionKey] || EMOTION_STYLES.affection;
-            const dateStr = new Date(log.createdAtMs).toLocaleString('ko-KR', {
+            const dateStr = new Date(log.createdAtMs).toLocaleString(localeForLanguage(lang), {
               month: 'short',
               day: 'numeric',
               hour: '2-digit',
@@ -344,18 +346,18 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                       <span className="font-semibold text-[#3D2E28]">{log.catName}</span>
                       <span aria-hidden="true">·</span>
                       <span style={{ color: style.textHex }} className="font-medium">
-                        {log.emotionLabel}
+                        {t(EMOTION_STYLES[log.emotionKey]?.label || log.emotionLabel)}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>{log.contextTag}</span>
+                      <span>{t(log.contextTag)}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">{log.dominantHz} Hz</span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono-tabular">{log.durationSec}초</span>
+                      <span className="font-mono-tabular">{t('{value}초', { value: log.durationSec })}</span>
                       {log.repetitionCount && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono-tabular">반복 {log.repetitionCount}회</span>
+                          <span className="font-mono-tabular">{t('반복 {count}회', { count: log.repetitionCount })}</span>
                         </>
                       )}
                       <span aria-hidden="true">·</span>
@@ -371,10 +373,10 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                       </p>
                     )}
                     <p className="text-xs text-[#6E5C54]">
-                      기준 패턴: {log.matchedPatternName} (일치도{' '}
+                      {t('기준 패턴: {pattern} (일치도 ', { pattern: t(getPatternById(log.matchedPatternId).name) })}
                       <span className="font-mono-tabular">{log.confidence}%</span>)
-                      {log.pitchContour ? ` · 음높이 ${log.pitchContour}` : ''}
-                      {log.volumeTrend ? ` · 음량 ${log.volumeTrend}` : ''}
+                      {log.pitchContour ? t(' · 음높이 {value}', { value: t(log.pitchContour) }) : ''}
+                      {log.volumeTrend ? t(' · 음량 {value}', { value: t(log.volumeTrend) }) : ''}
                     </p>
                   </div>
 
@@ -382,7 +384,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                     <button
                       type="button"
                       disabled={isBusy}
-                      aria-label={log.isFavorite ? '즐겨찾기 해제' : '즐겨찾기 추가'}
+                      aria-label={log.isFavorite ? t('즐겨찾기 해제') : t('즐겨찾기 추가')}
                       onClick={async () => {
                         setBusyId(log.id);
                         try {
@@ -412,12 +414,12 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                       {playingId === log.id ? (
                         <>
                           <Square className="w-3.5 h-3.5 text-[#D97757] fill-current" />
-                          재생 중...
+                          {t('재생 중...')}
                         </>
                       ) : (
                         <>
                           <Volume2 className="w-3.5 h-3.5 text-[#D97757]" />
-                          {log.audioDataUrl ? '녹음 소리 듣기' : '기준음 듣기'}
+                          {log.audioDataUrl ? t('녹음 소리 듣기') : t('기준음 듣기')}
                         </>
                       )}
                     </button>
@@ -444,7 +446,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                       ) : (
                         <Circle className="w-3.5 h-3.5" />
                       )}
-                      {log.guideCompleted ? '가이드 실천 완료' : '가이드 완료 표시'}
+                      {log.guideCompleted ? t('가이드 실천 완료') : t('가이드 완료 표시')}
                     </button>
                   </div>
                 </div>
@@ -452,16 +454,21 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                 {/* Comparison with Previous Recording for the Same Cat */}
                 {prevLog && (
                   <div className="px-4 py-2.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs text-[#6E5C54]">
-                    <span className="font-medium text-[#3D2E28]">이전 분석과 비교: </span>
-                    직전 {prevLog.catName} 기록({prevLog.emotionLabel}, {prevLog.dominantHz} Hz,{' '}
-                    {prevLog.durationSec}초) 대비 주 주파수{' '}
+                    <span className="font-medium text-[#3D2E28]">{t('이전 분석과 비교: ')}</span>
+                    {t('직전 {cat} 기록({emotion}, {hz} Hz, {dur}초) 대비 주 주파수 ', {
+                      cat: prevLog.catName,
+                      emotion: t(EMOTION_STYLES[prevLog.emotionKey]?.label || prevLog.emotionLabel),
+                      hz: prevLog.dominantHz,
+                      dur: prevLog.durationSec,
+                    })}
                     <span className="font-mono-tabular font-medium text-[#3D2E28]">
                       {hzDiff >= 0 ? `+${hzDiff}` : hzDiff} Hz
                     </span>
-                    , 발성 길이{' '}
+                    {t(', 발성 길이 ')}
                     <span className="font-mono-tabular font-medium text-[#3D2E28]">
-                      {durDiff >= 0 ? `+${durDiff}` : durDiff}초
+                      {durDiff >= 0 ? `+${durDiff}` : durDiff}
                     </span>
+                    {t('초')}
                   </div>
                 )}
 
@@ -474,7 +481,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                     color: style.textHex,
                   }}
                 >
-                  <p className="text-xs font-semibold">보호자 조언</p>
+                  <p className="text-xs font-semibold">{t('보호자 조언')}</p>
                   <ul className="space-y-1 text-[#3D2E28]">
                     {log.actionGuide.map((step, i) => (
                       <li key={i} className="flex items-start gap-2 text-xs sm:text-sm">
@@ -497,7 +504,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                           maxLength={500}
                           value={draftNote}
                           onChange={(e) => setDraftNote(e.target.value)}
-                          placeholder="집사 메모를 입력하세요..."
+                          placeholder={t('집사 메모를 입력하세요...')}
                           className="flex-1 h-10 px-3 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28]"
                         />
                         <button
@@ -512,7 +519,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                               setBusyId(null);
                             }
                           }}
-                          aria-label="메모 저장"
+                          aria-label={t('메모 저장')}
                           className="min-h-[40px] min-w-[40px] rounded-xl bg-[#D97757] text-white flex items-center justify-center"
                         >
                           <Check className="w-4 h-4" />
@@ -520,7 +527,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setEditingId(null)}
-                          aria-label="메모 수정 취소"
+                          aria-label={t('메모 수정 취소')}
                           className="min-h-[40px] min-w-[40px] rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-[#6E5C54] flex items-center justify-center"
                         >
                           <X className="w-4 h-4" />
@@ -530,11 +537,11 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                       <p className="text-sm text-[#6E5C54]">
                         {log.guardianNote ? (
                           <>
-                            <span className="font-medium text-[#3D2E28]">보호자 메모: </span>
+                            <span className="font-medium text-[#3D2E28]">{t('보호자 메모: ')}</span>
                             {log.guardianNote}
                           </>
                         ) : (
-                          '아직 작성된 메모가 없습니다.'
+                          t('아직 작성된 메모가 없습니다.')
                         )}
                       </p>
                     )}
@@ -550,7 +557,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                       className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium text-[#6E5C54] hover:text-[#3D2E28] hover:bg-[#FDF9F5] flex items-center gap-1.5 transition-colors whitespace-nowrap"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
-                      메모 수정
+                      {t('메모 수정')}
                     </button>
 
                     <button
@@ -567,7 +574,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                       className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium text-[#3D2E28] bg-[#FDF9F5] border border-[#EADFD4] hover:bg-[#FCE8DB] flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
                     >
                       <Share2 className="w-3.5 h-3.5" />
-                      {log.isShared ? '공유 완료' : '커뮤니티 공유'}
+                      {log.isShared ? t('공유 완료') : t('커뮤니티 공유')}
                     </button>
 
                     <button
@@ -581,7 +588,7 @@ export const SoundJournalView: React.FC<SoundJournalViewProps> = ({
                           setBusyId(null);
                         }
                       }}
-                      aria-label="기록 삭제"
+                      aria-label={t('기록 삭제')}
                       className="min-h-[40px] min-w-[40px] rounded-xl text-[#8B766C] hover:text-[#C25454] hover:bg-[#F9E2E2]/50 flex items-center justify-center transition-colors"
                     >
                       <Trash2 className="w-4 h-4" />

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, Check, X } from 'lucide-react';
 import type { CatProfile, SoundLogItem } from '../types';
+import { useI18n } from '../i18n';
 
 interface CatProfileModalProps {
   open: boolean;
@@ -33,12 +34,13 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
   onUpdateCat,
   onDeleteCat,
 }) => {
+  const { t } = useI18n();
   const [editingCatId, setEditingCatId] = useState<string | 'new'>('new');
   const [name, setName] = useState('');
   const [ageYears, setAgeYears] = useState(3);
   const [gender, setGender] = useState<'male' | 'female' | 'unknown'>('unknown');
-  const [personality, setPersonality] = useState('활발함');
-  const [vocalHabit, setVocalHabit] = useState('자주 울음');
+  const [personality, setPersonality] = useState(() => t('활발함'));
+  const [vocalHabit, setVocalHabit] = useState(() => t('자주 울음'));
   const [healthNotes, setHealthNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -67,8 +69,8 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
     setName('');
     setAgeYears(2);
     setGender('unknown');
-    setPersonality('활발함');
-    setVocalHabit('자주 울음');
+    setPersonality(t('활발함'));
+    setVocalHabit(t('자주 울음'));
     setHealthNotes('');
   }
 
@@ -116,16 +118,16 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#EADFD4]">
           <div>
             <h2 id="cat-profile-modal-title" className="text-lg font-semibold text-[#3D2E28]">
-              우리 집 고양이 프로필 관리
+              {t('우리 집 고양이 프로필 관리')}
             </h2>
             <p className="text-xs text-[#6E5C54] mt-1">
-              고양이 여러 마리를 등록하고, 각 고양이의 성격·울음 습관과 누적 분석 기록을 비교 기준으로 활용하세요.
+              {t('고양이 여러 마리를 등록하고, 각 고양이의 성격·울음 습관과 누적 분석 기록을 비교 기준으로 활용하세요.')}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="닫기"
+            aria-label={t('닫기')}
             className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-[#6E5C54] hover:bg-[#FDF9F5]"
           >
             <X className="w-4 h-4" />
@@ -135,13 +137,13 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
         {/* Registered Cat Selector Strip */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#6E5C54]">등록된 고양이 ({cats.length})</span>
+            <span className="text-xs font-medium text-[#6E5C54]">{t('등록된 고양이 ({count})', { count: cats.length })}</span>
             <button
               type="button"
               onClick={resetToNew}
               className="text-xs font-medium text-[#D97757] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5" />새 고양이 등록
+              <Plus className="w-3.5 h-3.5" />{t('새 고양이 등록')}
             </button>
           </div>
 
@@ -169,7 +171,7 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
                   {isActive && <Check className="w-3.5 h-3.5 text-[#D97757]" />}
                   <span>{cat.name}</span>
                   <span className="font-mono-tabular text-[11px] opacity-75">
-                    {catLogCount}건
+                    {t('{count}건', { count: catLogCount })}
                   </span>
                 </button>
               );
@@ -182,7 +184,7 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label htmlFor="cat-prof-name" className="block text-xs font-medium text-[#6E5C54] mb-1">
-                이름
+                {t('이름')}
               </label>
               <input
                 id="cat-prof-name"
@@ -191,14 +193,14 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
                 maxLength={40}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="예: 야옹이, 모찌"
+                placeholder={t('예: 야옹이, 모찌')}
                 className="w-full h-11 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28]"
               />
             </div>
 
             <div>
               <label htmlFor="cat-prof-age" className="block text-xs font-medium text-[#6E5C54] mb-1">
-                나이 (살)
+                {t('나이 (살)')}
               </label>
               <input
                 id="cat-prof-age"
@@ -213,7 +215,7 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
 
             <div>
               <label htmlFor="cat-prof-gender" className="block text-xs font-medium text-[#6E5C54] mb-1">
-                성별
+                {t('성별')}
               </label>
               <select
                 id="cat-prof-gender"
@@ -221,9 +223,9 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
                 onChange={(e) => setGender(e.target.value as 'male' | 'female' | 'unknown')}
                 className="w-full h-11 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28]"
               >
-                <option value="unknown">선택 안 함</option>
-                <option value="female">여아 (암컷)</option>
-                <option value="male">남아 (수컷)</option>
+                <option value="unknown">{t('선택 안 함')}</option>
+                <option value="female">{t('여아 (암컷)')}</option>
+                <option value="male">{t('남아 (수컷)')}</option>
               </select>
             </div>
           </div>
@@ -231,42 +233,42 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="cat-prof-personality" className="block text-xs font-medium text-[#6E5C54] mb-1">
-                평소 성격
+                {t('평소 성격')}
               </label>
               <input
                 id="cat-prof-personality"
                 type="text"
                 maxLength={60}
-                value={personality}
+                value={t(personality)}
                 onChange={(e) => setPersonality(e.target.value)}
-                placeholder="예: 활발함, 낯을 가림"
+                placeholder={t('예: 활발함, 낯을 가림')}
                 list="personality-presets"
                 className="w-full h-11 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28]"
               />
               <datalist id="personality-presets">
                 {PERSONALITY_PRESETS.map((p) => (
-                  <option key={p} value={p} />
+                  <option key={p} value={t(p)} />
                 ))}
               </datalist>
             </div>
 
             <div>
               <label htmlFor="cat-prof-habit" className="block text-xs font-medium text-[#6E5C54] mb-1">
-                평소 울음 습관
+                {t('평소 울음 습관')}
               </label>
               <input
                 id="cat-prof-habit"
                 type="text"
                 maxLength={60}
-                value={vocalHabit}
+                value={t(vocalHabit)}
                 onChange={(e) => setVocalHabit(e.target.value)}
-                placeholder="예: 자주 울음, 조용한 편"
+                placeholder={t('예: 자주 울음, 조용한 편')}
                 list="vocal-habit-presets"
                 className="w-full h-11 px-3.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28]"
               />
               <datalist id="vocal-habit-presets">
                 {VOCAL_HABIT_PRESETS.map((h) => (
-                  <option key={h} value={h} />
+                  <option key={h} value={t(h)} />
                 ))}
               </datalist>
             </div>
@@ -274,7 +276,7 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
 
           <div>
             <label htmlFor="cat-prof-health" className="block text-xs font-medium text-[#6E5C54] mb-1">
-              건강 및 행동 특성 (선택 입력)
+              {t('건강 및 행동 특성 (선택 입력)')}
             </label>
             <textarea
               id="cat-prof-health"
@@ -282,13 +284,13 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
               maxLength={200}
               value={healthNotes}
               onChange={(e) => setHealthNotes(e.target.value)}
-              placeholder="예: 문 앞이나 밥그릇 근처에서 유독 자주 울고, 낯선 소리에 민감해요."
+              placeholder={t('예: 문 앞이나 밥그릇 근처에서 유독 자주 울고, 낯선 소리에 민감해요.')}
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-sm text-[#3D2E28]"
             />
           </div>
 
           <p className="text-xs text-[#8B766C] leading-relaxed">
-            안내: 개별 고양이 비교는 보호자님이 일지에 누적 저장한 녹음 기록을 바탕으로 이루어지며, 충분한 기록이 쌓일수록 평소 울음 패턴과의 차이를 더 잘 파악할 수 있습니다.
+            {t('안내: 개별 고양이 비교는 보호자님이 일지에 누적 저장한 녹음 기록을 바탕으로 이루어지며, 충분한 기록이 쌓일수록 평소 울음 패턴과의 차이를 더 잘 파악할 수 있습니다.')}
           </p>
 
           <div className="pt-3 border-t border-[#EADFD4] flex flex-wrap items-center justify-between gap-3">
@@ -308,7 +310,7 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
                 className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-medium text-[#C25454] hover:bg-[#F9E2E2]/60 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                이 프로필 삭제
+                {t('이 프로필 삭제')}
               </button>
             ) : (
               <span />
@@ -320,7 +322,7 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
                 onClick={onClose}
                 className="min-h-[42px] px-4 py-2 rounded-xl bg-[#FDF9F5] border border-[#EADFD4] text-xs font-medium text-[#6E5C54] hover:text-[#3D2E28] whitespace-nowrap"
               >
-                닫기
+                {t('닫기')}
               </button>
               <button
                 type="submit"
@@ -328,10 +330,10 @@ export const CatProfileModal: React.FC<CatProfileModalProps> = ({
                 className="min-h-[42px] px-5 py-2 rounded-xl bg-[#D97757] hover:bg-[#C86446] text-white text-sm font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
               >
                 {saving
-                  ? '저장 중...'
+                  ? t('저장 중...')
                   : editingCatId === 'new'
-                    ? '고양이 등록하기'
-                    : '프로필 저장하기'}
+                    ? t('고양이 등록하기')
+                    : t('프로필 저장하기')}
               </button>
             </div>
           </div>
